@@ -1,0 +1,130 @@
+@page "/storage"
+@inject IdchService ApiService
+
+<div class="space-y-6">
+    <div class="flex justify-between items-center">
+        <div>
+            <h1 class="text-2xl font-bold">Block Storage</h1>
+            <p class="text-sm text-gray-500">Kelola disk tambahan untuk Virtual Machine Anda.</p>
+        </div>
+        <button @onclick="() => showCreate = true" class="bg-primary text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-sky-600 transition-all">
+            <i class="fas fa-plus mr-2"></i> Buat Disk Baru
+        </button>
+    </div>
+
+    <div class="bg-white dark:bg-slate-800 rounded-xl border dark:border-slate-700 overflow-hidden shadow-sm">
+        <table class="w-full text-left text-sm">
+            <thead class="bg-gray-50 dark:bg-slate-700/50 border-b dark:border-slate-700">
+                <tr>
+                    <th class="px-6 py-3 font-semibold">Nama Disk</th>
+                    <th class="px-6 py-3 font-semibold">Ukuran</th>
+                    <th class="px-6 py-3 font-semibold">Tipe</th>
+                    <th class="px-6 py-3 font-semibold text-right">Aksi</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y dark:divide-slate-700">
+                @if (disks == null)
+                {
+                    <tr><td colspan="4" class="px-6 py-4 text-center">Memuat data...</td></tr>
+                }
+                else if (!disks.Any())
+                {
+                    <tr><td colspan="4" class="px-6 py-10 text-center text-gray-500 italic">Belum ada disk block storage.</td></tr>
+                }
+                else
+                {
+                    @foreach (var disk in disks)
+                    {
+                        <tr class="hover:bg-gray-50 dark:hover:bg-slate-700/30">
+                            <td class="px-6 py-4">
+                                <div class="font-medium">@disk.display_name</div>
+                                <div class="text-[10px] text-gray-400 font-mono">@disk.uuid</div>
+                            </td>
+                            <td class="px-6 py-4">@disk.size_gb GB</td>
+                            <td class="px-6 py-4">
+                                <span class="px-2 py-0.5 rounded-full text-[10px] bg-green-100 text-green-600 font-bold uppercase">@disk.source_image_type</span>
+                            </td>
+                            <td class="px-6 py-4 text-right">
+                                <button @onclick="() => DeleteDisk(disk.uuid)" class="text-red-500 hover:text-red-700 font-medium">Hapus</button>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@if (showCreate)
+{
+    <div class="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl w-full max-w-md p-8 shadow-2xl border dark:border-slate-700">
+            <h3 class="text-lg font-bold mb-6">Buat Disk Block Storage</h3>
+            <div class="space-y-4">
+                 <div>
+                    <label class="block text-[10px] font-bold mb-1 opacity-50 uppercase">Billing Account ID</label>
+                    <input @bind="newDisk.billing_account_id" type="text" class="w-full bg-gray-50 dark:bg-slate-700 p-3 rounded-xl outline-none border-none focus:ring-2 focus:ring-primary" />
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold mb-1 opacity-50 uppercase">Display Name</label>
+                    <input @bind="newDisk.display_name" type="text" placeholder="Data Volume 1" class="w-full bg-gray-50 dark:bg-slate-700 p-3 rounded-xl outline-none border-none focus:ring-2 focus:ring-primary" />
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold mb-1 opacity-50 uppercase">Size (GB)</label>
+                    <input @bind="newDisk.size_gb" type="number" class="w-full bg-gray-50 dark:bg-slate-700 p-3 rounded-xl outline-none border-none focus:ring-2 focus:ring-primary" />
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold mb-1 opacity-50 uppercase">Source Type</label>
+                    <select @bind="newDisk.source_image_type" class="w-full bg-gray-50 dark:bg-slate-700 p-3 rounded-xl outline-none border-none focus:ring-2 focus:ring-primary text-sm">
+                        <option value="EMPTY">EMPTY</option>
+                        <option value="OS_BASE">OS_BASE</option>
+                        <option value="DISK">DISK</option>
+                        <option value="SNAPSHOT">SNAPSHOT</option>
+                    </select>
+                </div>
+            </div>
+            <div class="flex gap-2 mt-8">
+                <button @onclick="CreateDisk" class="flex-1 bg-primary text-white py-3 rounded-xl font-bold hover:bg-sky-600 transition-all">BUAT DISK</button>
+                <button @onclick="() => showCreate = false" class="px-6 py-3 rounded-xl font-bold bg-gray-100 dark:bg-slate-700 hover:opacity-80 transition-all">BATAL</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<dynamic>? disks;
+    private bool showCreate = false;
+    private DiskCreateModel newDisk = new() { size_gb = 10, source_image_type = "EMPTY" };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDisks();
+    }
+
+    private async Task LoadDisks()
+    {
+        disks = await ApiService.GetAsync<List<dynamic>>("v1/storage/disks") ?? new();
+    }
+
+    private async Task CreateDisk()
+    {
+        var res = await ApiService.PostAsync<dynamic>("v1/storage/disks", newDisk);
+        if (res != null) {
+            showCreate = false;
+            await LoadDisks();
+        }
+    }
+
+    private async Task DeleteDisk(string uuid)
+    {
+        var res = await ApiService.DeleteAsync($"v1/storage/disks/{uuid}");
+        if (res) await LoadDisks();
+    }
+
+    class DiskCreateModel {
+        public string billing_account_id { get; set; } = "";
+        public string display_name { get; set; } = "";
+        public int size_gb { get; set; }
+        public string source_image_type { get; set; } = "";
+    }
+}

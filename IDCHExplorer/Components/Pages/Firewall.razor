@@ -1,0 +1,132 @@
+@page "/firewall"
+@inject IdchService ApiService
+
+<div class="space-y-6">
+    <div class="flex justify-between items-center">
+        <div>
+            <h1 class="text-2xl font-bold">Firewall</h1>
+            <p class="text-sm text-gray-500">Kelola aturan firewall untuk sumber daya cloud Anda.</p>
+        </div>
+        <button @onclick="() => showCreate = true" class="bg-primary text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-sky-600 transition-all">
+            <i class="fas fa-plus mr-2"></i> Buat Firewall Baru
+        </button>
+    </div>
+
+    @if (firewalls == null)
+    {
+        <div class="flex items-center justify-center h-48 border dark:border-slate-700 rounded-2xl animate-pulse">
+            <p class="text-xs opacity-50">Mengambil data firewall...</p>
+        </div>
+    }
+    else if (!firewalls.Any())
+    {
+        <div class="bg-white dark:bg-slate-800 rounded-2xl border dark:border-slate-700 p-20 text-center">
+            <i class="fas fa-shield-halved text-5xl opacity-10 mb-6"></i>
+            <h3 class="text-xl font-bold">Tidak Ada Firewall</h3>
+            <p class="text-sm text-gray-500 max-w-sm mx-auto">Mulai buat firewall pertama untuk mengamankan port di server Virtual Machine Anda.</p>
+        </div>
+    }
+    else
+    {
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            @foreach (var fw in firewalls)
+            {
+                <div class="bg-white dark:bg-slate-800 rounded-2xl border dark:border-slate-700 p-6 shadow-sm">
+                    <div class="flex items-center justify-between mb-4">
+                        <div class="flex items-center gap-3">
+                            <i class="fas fa-shield-halved text-green-500"></i>
+                            <h3 class="font-bold">@fw.display_name</h3>
+                        </div>
+                        <span class="text-[10px] text-gray-400 font-mono">@fw.uuid</span>
+                    </div>
+                    <div class="space-y-3">
+                        <div class="flex justify-between text-xs items-center">
+                            <span class="opacity-60">Aturan</span>
+                            <span class="font-bold">@fw.rules?.Count rules</span>
+                        </div>
+                        <div class="flex justify-between text-xs items-center">
+                            <span class="opacity-60">VM Terhubung</span>
+                            <span class="font-bold">@fw.vms?.Count VMs</span>
+                        </div>
+                    </div>
+                    <div class="flex gap-2 mt-6">
+                        <button @onclick="() => AssignVM(fw.uuid)" class="flex-1 py-2 rounded-lg bg-gray-100 dark:bg-slate-700 text-xs font-bold hover:bg-primary hover:text-white transition-all">ASSIGN VM</button>
+                        <button class="flex-1 py-2 rounded-lg bg-gray-100 dark:bg-slate-700 text-xs font-bold hover:bg-red-500 hover:text-white transition-all text-red-500">HAPUS</button>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@if (showCreate)
+{
+    <div class="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl w-full max-w-md p-8 shadow-2xl border dark:border-slate-700">
+            <h3 class="text-lg font-bold mb-6">Buat Firewall Baru</h3>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-[10px] font-bold mb-1 opacity-50 uppercase">Display Name</label>
+                    <input @bind="newFw.display_name" type="text" placeholder="Web-Server-Rules" class="w-full bg-gray-50 dark:bg-slate-700 p-3 rounded-xl outline-none border-none focus:ring-2 focus:ring-primary" />
+                </div>
+                <div class="p-3 bg-gray-50 dark:bg-slate-700 rounded-xl space-y-2">
+                    <p class="text-[10px] font-bold uppercase opacity-50">Default Rule (HTTP)</p>
+                    <div class="flex gap-2 text-xs">
+                        <span class="bg-primary/20 text-primary px-2 py-1 rounded">TCP</span>
+                        <span class="bg-primary/20 text-primary px-2 py-1 rounded">INBOUND</span>
+                        <span class="bg-primary/20 text-primary px-2 py-1 rounded">80</span>
+                    </div>
+                </div>
+            </div>
+            <div class="flex gap-2 mt-8">
+                <button @onclick="CreateFirewall" class="flex-1 bg-primary text-white py-3 rounded-xl font-bold hover:bg-sky-600 transition-all">BUAT FIREWALL</button>
+                <button @onclick="() => showCreate = false" class="px-6 py-3 rounded-xl font-bold bg-gray-100 dark:bg-slate-700 hover:opacity-80 transition-all">BATAL</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<dynamic>? firewalls;
+    private bool showCreate = false;
+    private FwCreateModel newFw = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadFirewalls();
+    }
+
+    private async Task LoadFirewalls()
+    {
+        firewalls = await ApiService.GetAsync<List<dynamic>>("v1/network/firewalls") ?? new();
+    }
+
+    private async Task CreateFirewall()
+    {
+        if (string.IsNullOrEmpty(newFw.display_name)) return;
+        newFw.rules.Add(new FwRule { protocol = "tcp", direction = "inbound", port_start = 80, port_end = 80, endpoint_spec_type = "any" });
+        var res = await ApiService.PostAsync<dynamic>("v1/network/firewalls", newFw);
+        if (res != null) {
+            showCreate = false;
+            await LoadFirewalls();
+        }
+    }
+
+    private async Task AssignVM(string fwUuid)
+    {
+        // For demonstration, real app would ask for VM UUID
+        // await ApiService.PostAsync<dynamic>($"v1/network/firewalls/{fwUuid}/vms?vm_uuid={vmUuid}", null);
+    }
+
+    class FwCreateModel {
+        public string display_name { get; set; } = "";
+        public List<FwRule> rules { get; set; } = new();
+    }
+    class FwRule {
+        public string protocol { get; set; } = "tcp";
+        public string direction { get; set; } = "inbound";
+        public int port_start { get; set; }
+        public int port_end { get; set; }
+        public string endpoint_spec_type { get; set; } = "any";
+    }
+}

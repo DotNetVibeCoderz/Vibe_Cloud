@@ -1,0 +1,109 @@
+@page "/accounts"
+@inject AppDbContext Db
+@inject IdchService ApiService
+@inject NavigationManager Nav
+
+<div class="max-w-4xl mx-auto">
+    <div class="flex justify-between items-center mb-6">
+        <div>
+            <h1 class="text-2xl font-bold">Manajemen Akun</h1>
+            <p class="text-sm text-gray-500">Kelola API Key IDCloudHost Anda di sini.</p>
+        </div>
+        <button @onclick="() => showAdd = true" class="bg-primary text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-sky-600">
+            <i class="fas fa-plus mr-2"></i> Tambah Akun
+        </button>
+    </div>
+
+    <div class="bg-white dark:bg-slate-800 rounded-xl border dark:border-slate-700 overflow-hidden shadow-sm">
+        <table class="w-full text-left text-sm">
+            <thead class="bg-gray-50 dark:bg-slate-700/50 border-b dark:border-slate-700">
+                <tr>
+                    <th class="px-6 py-3 font-semibold">Nama Akun</th>
+                    <th class="px-6 py-3 font-semibold">API Key</th>
+                    <th class="px-6 py-3 font-semibold text-right">Aksi</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y dark:divide-slate-700">
+                @foreach (var acc in accounts)
+                {
+                    <tr class="hover:bg-gray-50 dark:hover:bg-slate-700/30">
+                        <td class="px-6 py-4 font-medium">@acc.Name</td>
+                        <td class="px-6 py-4 text-gray-400">••••••••••••@(acc.ApiKey.Length > 4 ? acc.ApiKey.Substring(acc.ApiKey.Length - 4) : "")</td>
+                        <td class="px-6 py-4 text-right space-x-2">
+                            <button @onclick="() => Login(acc)" class="text-primary hover:underline">Login</button>
+                            <button @onclick="() => Delete(acc)" class="text-red-500 hover:underline">Hapus</button>
+                        </td>
+                    </tr>
+                }
+                @if (!accounts.Any())
+                {
+                    <tr>
+                        <td colspan="3" class="px-6 py-10 text-center text-gray-500">Belum ada akun. Silakan tambah akun baru.</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@if (showAdd)
+{
+    <div class="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl w-full max-w-md p-6 shadow-2xl border dark:border-slate-700">
+            <h3 class="text-lg font-bold mb-4">Tambah Akun Baru</h3>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold mb-1 uppercase tracking-wider opacity-60">Nama Panggilan</label>
+                    <input @bind="newAcc.Name" type="text" placeholder="Misal: Akun Utama" class="w-full bg-gray-100 dark:bg-slate-700 p-3 rounded-lg border-none focus:ring-2 focus:ring-primary outline-none" />
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold mb-1 uppercase tracking-wider opacity-60">API Key</label>
+                    <input @bind="newAcc.ApiKey" type="password" placeholder="Tempel API Key di sini" class="w-full bg-gray-100 dark:bg-slate-700 p-3 rounded-lg border-none focus:ring-2 focus:ring-primary outline-none" />
+                </div>
+            </div>
+            <div class="flex gap-2 mt-8">
+                <button @onclick="SaveAccount" class="flex-1 bg-primary text-white py-3 rounded-lg font-bold hover:bg-sky-600 transition-all">Simpan</button>
+                <button @onclick="() => showAdd = false" class="px-6 py-3 rounded-lg font-bold bg-gray-200 dark:bg-slate-700 hover:opacity-80 transition-all">Batal</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<CloudAccount> accounts = new();
+    private CloudAccount newAcc = new();
+    private bool showAdd = false;
+
+    protected override void OnInitialized()
+    {
+        Refresh();
+    }
+
+    private void Refresh()
+    {
+        accounts = Db.Accounts.ToList();
+    }
+
+    private void SaveAccount()
+    {
+        if (string.IsNullOrEmpty(newAcc.Name) || string.IsNullOrEmpty(newAcc.ApiKey)) return;
+        Db.Accounts.Add(newAcc);
+        Db.SaveChanges();
+        newAcc = new();
+        showAdd = false;
+        Refresh();
+    }
+
+    private void Delete(CloudAccount acc)
+    {
+        Db.Accounts.Remove(acc);
+        Db.SaveChanges();
+        Refresh();
+    }
+
+    private void Login(CloudAccount acc)
+    {
+        ApiService.SetApiKey(acc.ApiKey);
+        Nav.NavigateTo("/");
+    }
+}

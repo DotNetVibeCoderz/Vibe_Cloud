@@ -1,0 +1,100 @@
+@inherits LayoutComponentBase
+@inject IJSRuntime JSRuntime
+@inject NavigationManager Navigation
+
+<div class="flex h-screen overflow-hidden">
+    <!-- Sidebar -->
+    <aside class="w-64 bg-white dark:bg-slate-800 border-r dark:border-slate-700 flex flex-col transition-all">
+        <div class="p-4 flex items-center gap-2 border-b dark:border-slate-700">
+            <div class="w-8 h-8 bg-primary rounded flex items-center justify-center text-white font-bold">I</div>
+            <span class="font-bold text-lg">IDCH Explorer</span>
+        </div>
+        
+        <div class="p-4">
+            <div class="relative">
+                <input type="text" @bind="searchQuery" @bind:event="oninput" 
+                       placeholder="Cari menu..." 
+                       class="w-full bg-gray-100 dark:bg-slate-700 rounded-md py-2 px-3 pl-10 text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
+                <i class="fas fa-search absolute left-3 top-2.5 text-gray-400"></i>
+            </div>
+        </div>
+
+        <nav class="flex-1 overflow-y-auto p-2 space-y-1">
+            @foreach (var item in FilteredMenu)
+            {
+                <NavLink href="@item.Url" class="flex items-center gap-3 px-3 py-2 rounded-md hover:bg-gray-100 dark:hover:bg-slate-700 text-sm transition-colors" ActiveClass="bg-primary text-white hover:bg-primary">
+                    <i class="@item.Icon w-5"></i>
+                    <span>@item.Title</span>
+                </NavLink>
+            }
+        </nav>
+
+        <div class="p-4 border-t dark:border-slate-700 space-y-2">
+            <button @onclick="ToggleTheme" class="w-full flex items-center justify-between px-3 py-2 rounded-md bg-gray-100 dark:bg-slate-700 text-sm">
+                <span>Mode @(isDark ? "Terang" : "Gelap")</span>
+                <i class="fas @(isDark ? "fa-sun" : "fa-moon")"></i>
+            </button>
+            <NavLink href="/accounts" class="w-full flex items-center gap-2 text-xs text-gray-500 hover:text-primary">
+                <i class="fas fa-user-circle"></i>
+                Ganti Akun
+            </NavLink>
+        </div>
+    </aside>
+
+    <!-- Content Area -->
+    <main class="flex-1 flex flex-col overflow-hidden">
+        <header class="h-14 bg-white dark:bg-slate-800 border-b dark:border-slate-700 flex items-center px-6 justify-between">
+            <h2 class="font-medium">@CurrentPageTitle</h2>
+            <div class="flex items-center gap-4 text-xs">
+                <span class="text-green-500 flex items-center gap-1">
+                    <span class="w-2 h-2 bg-green-500 rounded-full animate-pulse"></span> Connected
+                </span>
+            </div>
+        </header>
+        <section class="flex-1 overflow-y-auto p-6">
+            @Body
+        </section>
+    </main>
+</div>
+
+@code {
+    private bool isDark = false;
+    private string searchQuery = "";
+
+    private List<MenuItem> MenuItems = new()
+    {
+        new("Dashboard", "/", "fas fa-home"),
+        new("Virtual Machines", "/vm", "fas fa-server"),
+        new("Block Storage", "/storage", "fas fa-hdd"),
+        new("Object Storage (S3)", "/s3", "fas fa-cloud"),
+        new("Networking", "/network", "fas fa-network-wired"),
+        new("Firewall", "/firewall", "fas fa-shield-halved"),
+        new("Load Balancer", "/lb", "fas fa-balance-scale"),
+        new("Billing & Invoices", "/billing", "fas fa-file-invoice-dollar"),
+        new("Managed Services", "/managed", "fas fa-boxes-stacked"),
+        new("SSH Keys", "/ssh", "fas fa-key"),
+        new("Accounts", "/accounts", "fas fa-users-cog"),
+    };
+
+    private IEnumerable<MenuItem> FilteredMenu => string.IsNullOrWhiteSpace(searchQuery) 
+        ? MenuItems 
+        : MenuItems.Where(x => x.Title.Contains(searchQuery, StringComparison.OrdinalIgnoreCase));
+
+    private string CurrentPageTitle => MenuItems.FirstOrDefault(m => Navigation.Uri.EndsWith(m.Url))?.Title ?? "Dashboard";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // Set initial theme based on system or preference
+        }
+    }
+
+    private async Task ToggleTheme()
+    {
+        isDark = !isDark;
+        await JSRuntime.InvokeVoidAsync("eval", $"document.documentElement.classList.toggle('dark', {isDark.ToString().ToLower()})");
+    }
+
+    record MenuItem(string Title, string Url, string Icon);
+}

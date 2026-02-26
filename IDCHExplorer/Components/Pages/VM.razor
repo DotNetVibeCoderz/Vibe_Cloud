@@ -1,0 +1,189 @@
+@page "/vm"
+@inject IdchService ApiService
+
+<div class="space-y-6">
+    <div class="flex justify-between items-center">
+        <div>
+            <h1 class="text-2xl font-bold">Virtual Machines</h1>
+            <p class="text-sm text-gray-500">Daftar semua VM yang berjalan di Cloud Anda.</p>
+        </div>
+        <button @onclick="() => showCreate = true" class="bg-primary text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-sky-600 transition-all">
+            <i class="fas fa-plus mr-2"></i> Deploy VM Baru
+        </button>
+    </div>
+
+    @if (vms == null)
+    {
+        <div class="flex items-center justify-center h-64 border-2 border-dashed dark:border-slate-700 rounded-2xl">
+            <div class="text-center">
+                <i class="fas fa-spinner fa-spin text-3xl text-primary mb-4"></i>
+                <p class="text-sm opacity-60">Mengambil data dari server...</p>
+            </div>
+        </div>
+    }
+    else if (!vms.Any())
+    {
+        <div class="text-center py-20 bg-white dark:bg-slate-800 rounded-2xl border dark:border-slate-700">
+            <i class="fas fa-ghost text-5xl opacity-20 mb-4"></i>
+            <h3 class="text-xl font-bold">Tidak Ada VM</h3>
+            <p class="text-gray-500">Mulai buat VM pertama Anda untuk menikmati layanan kami.</p>
+        </div>
+    }
+    else
+    {
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            @foreach (var vm in vms)
+            {
+                <div class="bg-white dark:bg-slate-800 p-5 rounded-2xl border dark:border-slate-700 shadow-sm hover:shadow-md transition-shadow">
+                    <div class="flex justify-between items-start mb-4">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 rounded-xl bg-sky-100 dark:bg-sky-900/30 flex items-center justify-center text-primary">
+                                <i class="fas fa-microchip"></i>
+                            </div>
+                            <div>
+                                <h3 class="font-bold">@vm.name</h3>
+                                <p class="text-xs font-mono text-gray-400">@vm.uuid</p>
+                            </div>
+                        </div>
+                        <span class="px-3 py-1 rounded-full text-[10px] font-bold uppercase @(vm.status == "running" ? "bg-green-100 text-green-600" : "bg-red-100 text-red-600")">
+                            @vm.status
+                        </span>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-y-3 text-xs mb-4">
+                        <div>
+                            <p class="opacity-50">Private IP</p>
+                            <p class="font-bold">@vm.private_ipv4</p>
+                        </div>
+                        <div>
+                            <p class="opacity-50">Specs</p>
+                            <p class="font-bold">@vm.vcpu vCPU / @vm.ram MB</p>
+                        </div>
+                    </div>
+
+                    <div class="flex gap-2 pt-4 border-t dark:border-slate-700">
+                        <button @onclick="() => StartVM(vm.uuid)" class="flex-1 py-2 rounded-lg text-xs font-bold bg-gray-100 dark:bg-slate-700 hover:bg-green-500 hover:text-white transition-all">START</button>
+                        <button @onclick="() => StopVM(vm.uuid)" class="flex-1 py-2 rounded-lg text-xs font-bold bg-gray-100 dark:bg-slate-700 hover:bg-red-500 hover:text-white transition-all">STOP</button>
+                        <div class="relative group">
+                             <button class="w-10 py-2 rounded-lg text-xs font-bold bg-gray-100 dark:bg-slate-700 hover:bg-primary hover:text-white transition-all">
+                                <i class="fas fa-ellipsis-v"></i>
+                            </button>
+                            <div class="absolute right-0 bottom-full mb-2 hidden group-hover:block bg-white dark:bg-slate-800 border dark:border-slate-700 rounded-lg shadow-xl z-20 w-40 p-1 overflow-hidden">
+                                <button @onclick="() => CloneVM(vm.uuid, vm.name)" class="w-full text-left px-4 py-2 hover:bg-gray-100 dark:hover:bg-slate-700 text-[10px] font-bold">CLONE</button>
+                                <button @onclick="() => ReinstallVM(vm.uuid)" class="w-full text-left px-4 py-2 hover:bg-gray-100 dark:hover:bg-slate-700 text-[10px] font-bold text-orange-500">REINSTALL</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@if (showCreate)
+{
+    <div class="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl w-full max-w-2xl p-8 shadow-2xl border dark:border-slate-700 overflow-y-auto max-h-[90vh]">
+            <h3 class="text-xl font-bold mb-6">Deploy Virtual Machine Baru</h3>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-[10px] font-bold mb-1 opacity-50 uppercase">Nama VM</label>
+                        <input @bind="newVm.name" type="text" class="w-full bg-gray-50 dark:bg-slate-700 p-3 rounded-xl outline-none border-none focus:ring-2 focus:ring-primary" />
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="block text-[10px] font-bold mb-1 opacity-50 uppercase">vCPU</label>
+                            <input @bind="newVm.vcpu" type="number" class="w-full bg-gray-50 dark:bg-slate-700 p-3 rounded-xl outline-none border-none focus:ring-2 focus:ring-primary" />
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-bold mb-1 opacity-50 uppercase">RAM (MB)</label>
+                            <input @bind="newVm.ram" type="number" class="w-full bg-gray-50 dark:bg-slate-700 p-3 rounded-xl outline-none border-none focus:ring-2 focus:ring-primary" />
+                        </div>
+                    </div>
+                     <div>
+                        <label class="block text-[10px] font-bold mb-1 opacity-50 uppercase">OS Name</label>
+                        <input @bind="newVm.os_name" type="text" placeholder="ubuntu" class="w-full bg-gray-50 dark:bg-slate-700 p-3 rounded-xl outline-none border-none focus:ring-2 focus:ring-primary" />
+                    </div>
+                </div>
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-[10px] font-bold mb-1 opacity-50 uppercase">Admin Username</label>
+                        <input @bind="newVm.username" type="text" class="w-full bg-gray-50 dark:bg-slate-700 p-3 rounded-xl outline-none border-none focus:ring-2 focus:ring-primary" />
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-bold mb-1 opacity-50 uppercase">Admin Password</label>
+                        <input @bind="newVm.password" type="password" class="w-full bg-gray-50 dark:bg-slate-700 p-3 rounded-xl outline-none border-none focus:ring-2 focus:ring-primary" />
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-bold mb-1 opacity-50 uppercase">Billing Account ID</label>
+                        <input @bind="newVm.billing_account_id" type="text" class="w-full bg-gray-50 dark:bg-slate-700 p-3 rounded-xl outline-none border-none focus:ring-2 focus:ring-primary" />
+                    </div>
+                </div>
+            </div>
+            <div class="flex gap-2 mt-8">
+                <button @onclick="CreateVM" class="flex-1 bg-primary text-white py-4 rounded-xl font-bold hover:bg-sky-600 transition-all shadow-lg shadow-sky-500/20">DEPLOY NOW</button>
+                <button @onclick="() => showCreate = false" class="px-8 py-4 rounded-xl font-bold bg-gray-100 dark:bg-slate-700 hover:opacity-80 transition-all">BATAL</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<dynamic>? vms;
+    private bool showCreate = false;
+    private VmCreateModel newVm = new() { os_name = "ubuntu", os_version = "22.04", vcpu = 1, ram = 1024, username = "admin" };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadVms();
+    }
+
+    private async Task LoadVms()
+    {
+        vms = await ApiService.GetAsync<List<dynamic>>("v1/user-resource/vm/list") ?? new();
+    }
+
+    private async Task StartVM(string uuid) => await OpVM("v1/user-resource/vm/start", uuid);
+    private async Task StopVM(string uuid) => await OpVM("v1/user-resource/vm/stop", uuid);
+    
+    private async Task OpVM(string endpoint, string uuid)
+    {
+        await ApiService.PostAsync<dynamic>(endpoint, new { uuid });
+        await Task.Delay(1000);
+        await LoadVms();
+    }
+
+    private async Task CreateVM()
+    {
+        var res = await ApiService.PostAsync<dynamic>("v1/user-resource/vm", newVm);
+        if (res != null) {
+            showCreate = false;
+            await LoadVms();
+        }
+    }
+
+    private async Task CloneVM(string uuid, string name)
+    {
+        await ApiService.PostAsync<dynamic>("v1/user-resource/vm/clone", new { uuid, name = name + "-clone" });
+        await LoadVms();
+    }
+
+    private async Task ReinstallVM(string uuid)
+    {
+        await ApiService.PostAsync<dynamic>("v1/user-resource/vm/reinstall", new { uuid, os_name = "ubuntu", os_version = "22.04" });
+        await LoadVms();
+    }
+
+    class VmCreateModel {
+        public string name { get; set; } = "";
+        public string os_name { get; set; } = "";
+        public string os_version { get; set; } = "";
+        public int vcpu { get; set; }
+        public int ram { get; set; }
+        public string username { get; set; } = "";
+        public string password { get; set; } = "";
+        public string billing_account_id { get; set; } = "";
+        public string network_uuid { get; set; } = "";
+    }
+}

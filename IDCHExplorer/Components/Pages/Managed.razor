@@ -1,0 +1,143 @@
+@page "/managed"
+@inject IdchService ApiService
+
+<div class="space-y-6">
+    <div class="flex justify-between items-center">
+        <div>
+            <h1 class="text-2xl font-bold">Managed Services</h1>
+            <p class="text-sm text-gray-500">Layanan database dan aplikasi yang dikelola sepenuhnya oleh IDCloudHost.</p>
+        </div>
+        <button @onclick="() => showCreate = true" class="bg-primary text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-sky-600 transition-all">
+            <i class="fas fa-plus mr-2"></i> Tambah Layanan Baru
+        </button>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <!-- PostgreSQL Section -->
+        <div class="bg-white dark:bg-slate-800 rounded-2xl border dark:border-slate-700 p-6 shadow-sm flex flex-col items-center text-center">
+            <div class="w-16 h-16 rounded-full bg-sky-100 dark:bg-sky-900/30 flex items-center justify-center text-primary mb-4 text-2xl">
+                <i class="fas fa-database"></i>
+            </div>
+            <h3 class="font-bold">Managed PostgreSQL</h3>
+            <p class="text-xs text-gray-500 mt-2 mb-6">Database PostgreSQL yang dikelola sepenuhnya untuk performa dan keamanan tinggi.</p>
+            <button @onclick='() => OpenDeploy("postgresql")' class="w-full py-2 rounded-lg bg-gray-100 dark:bg-slate-700 text-xs font-bold hover:bg-primary hover:text-white transition-all">DEPLOY</button>
+        </div>
+
+        <!-- MariaDB Section -->
+        <div class="bg-white dark:bg-slate-800 rounded-2xl border dark:border-slate-700 p-6 shadow-sm flex flex-col items-center text-center">
+            <div class="w-16 h-16 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center text-green-500 mb-4 text-2xl">
+                <i class="fas fa-database"></i>
+            </div>
+            <h3 class="font-bold">Managed MariaDB</h3>
+            <p class="text-xs text-gray-500 mt-2 mb-6">Database MariaDB yang dikelola sepenuhnya untuk keandalan infrastruktur Anda.</p>
+            <button @onclick='() => OpenDeploy("mariadb")' class="w-full py-2 rounded-lg bg-gray-100 dark:bg-slate-700 text-xs font-bold hover:bg-primary hover:text-white transition-all">DEPLOY</button>
+        </div>
+
+        <!-- Placeholder for other services -->
+        <div class="bg-gray-50 dark:bg-slate-800/30 rounded-2xl border-2 border-dashed dark:border-slate-700 p-6 flex items-center justify-center opacity-40">
+            <div class="text-center">
+                <i class="fas fa-ellipsis-h text-3xl mb-2"></i>
+                <p class="text-[10px] font-bold">Layanan Lainnya Segera Hadir</p>
+            </div>
+        </div>
+    </div>
+
+    @if (managedPackages != null && managedPackages.Any())
+    {
+        <div class="mt-8 bg-white dark:bg-slate-800 rounded-2xl border dark:border-slate-700 overflow-hidden shadow-sm">
+            <div class="p-4 bg-gray-50 dark:bg-slate-700/50 border-b dark:border-slate-700">
+                <h3 class="font-bold">Layanan Aktif Saya</h3>
+            </div>
+             <div class="p-4 space-y-2">
+                @foreach (var pkg in managedPackages)
+                {
+                    <div class="flex justify-between items-center p-4 border dark:border-slate-700 rounded-xl">
+                        <div class="flex items-center gap-4">
+                            <div class="p-2 bg-primary/10 text-primary rounded-lg font-bold text-xs">@pkg.service</div>
+                            <div>
+                                <div class="font-bold">@pkg.service v@pkg.version</div>
+                                <div class="text-[10px] font-mono text-gray-400">@pkg.uuid</div>
+                            </div>
+                        </div>
+                        <div class="flex gap-2">
+                             <button @onclick="() => GetSecrets(pkg.uuid)" class="text-xs font-bold text-primary hover:underline">VIEW SECRETS</button>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@if (showCreate)
+{
+    <div class="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl w-full max-w-md p-8 shadow-2xl border dark:border-slate-700">
+            <h3 class="text-lg font-bold mb-6">Deploy @newPackage.service</h3>
+            <div class="space-y-4">
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-[10px] font-bold mb-1 opacity-50 uppercase">CPU</label>
+                        <input @bind="newPackage.vm_cpu" type="number" class="w-full bg-gray-50 dark:bg-slate-700 p-3 rounded-xl outline-none border-none focus:ring-2 focus:ring-primary" />
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-bold mb-1 opacity-50 uppercase">RAM (GB)</label>
+                        <input @bind="newPackage.vm_ram" type="number" class="w-full bg-gray-50 dark:bg-slate-700 p-3 rounded-xl outline-none border-none focus:ring-2 focus:ring-primary" />
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold mb-1 opacity-50 uppercase">Storage (GB)</label>
+                    <input @bind="newPackage.vm_disk_gb" type="number" class="w-full bg-gray-50 dark:bg-slate-700 p-3 rounded-xl outline-none border-none focus:ring-2 focus:ring-primary" />
+                </div>
+                 <div class="flex items-center gap-2">
+                    <input type="checkbox" @bind="newPackage.is_multi_node" id="multi" class="w-4 h-4 text-primary rounded" />
+                    <label for="multi" class="text-xs font-bold opacity-60">High Availability (Multi-Node)</label>
+                </div>
+            </div>
+            <div class="flex gap-2 mt-8">
+                <button @onclick="CreatePackage" class="flex-1 bg-primary text-white py-3 rounded-xl font-bold hover:bg-sky-600 transition-all">DEPLOY PACKAGE</button>
+                <button @onclick="() => showCreate = false" class="px-6 py-3 rounded-xl font-bold bg-gray-100 dark:bg-slate-700 hover:opacity-80 transition-all">BATAL</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<dynamic>? managedPackages;
+    private bool showCreate = false;
+    private PackageCreateModel newPackage = new() { version = "latest", vm_cpu = 1, vm_ram = 2, vm_disk_gb = 20 };
+
+    protected override async Task OnInitializedAsync()
+    {
+        managedPackages = new List<dynamic>();
+    }
+
+    private void OpenDeploy(string service)
+    {
+        newPackage.service = service;
+        showCreate = true;
+    }
+
+    private async Task CreatePackage()
+    {
+        var res = await ApiService.PostAsync<dynamic>("v1/user-resource/service/package", newPackage);
+        if (res != null) {
+            showCreate = false;
+        }
+    }
+
+    private async Task GetSecrets(string uuid)
+    {
+        var res = await ApiService.GetAsync<dynamic>($"v1/user-resource/service/package/{uuid}/secrets");
+        // Show result in modal/alert
+    }
+
+    class PackageCreateModel {
+        public string service { get; set; } = "";
+        public string version { get; set; } = "";
+        public int vm_cpu { get; set; }
+        public int vm_ram { get; set; }
+        public int vm_disk_gb { get; set; }
+        public bool is_multi_node { get; set; }
+    }
+}

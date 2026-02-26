@@ -1,0 +1,96 @@
+@page "/s3"
+@using System.Linq
+@inject IdchService ApiService
+
+<div class="space-y-6">
+    <div class="flex justify-between items-center">
+        <div>
+            <h1 class="text-2xl font-bold">Object Storage (S3)</h1>
+            <p class="text-sm text-gray-500">Penyimpanan objek berbasis S3 yang kompatibel.</p>
+        </div>
+        <button @onclick="() => showCreate = true" class="bg-primary text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-sky-600 transition-all">
+            <i class="fas fa-plus mr-2"></i> Buat Bucket Baru
+        </button>
+    </div>
+
+    @if (credentials != null)
+    {
+        <div class="bg-amber-100 dark:bg-amber-900/30 p-6 rounded-2xl border dark:border-amber-700 shadow-sm border-amber-200">
+            <div class="flex items-center gap-3 mb-4 text-amber-600">
+                <i class="fas fa-key text-xl"></i>
+                <h3 class="font-bold">S3 Credentials</h3>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                <div class="space-y-1">
+                    <p class="font-semibold opacity-60">Access Key</p>
+                    <p class="font-mono bg-white dark:bg-slate-700/50 p-2 rounded border dark:border-slate-700">@credentials.s3Credentials[0].accessKey</p>
+                </div>
+                <div class="space-y-1">
+                    <p class="font-semibold opacity-60">Secret Key</p>
+                    <div class="flex gap-2">
+                        <p class="flex-1 font-mono bg-white dark:bg-slate-700/50 p-2 rounded border dark:border-slate-700">@(showSecret? credentials.s3Credentials[0].secretKey : "••••••••••••••••")</p>
+                        <button @onclick="() => showSecret = !showSecret" class="p-2 px-3 rounded bg-amber-200 dark:bg-amber-800 transition-colors"><i class="fas @(showSecret ? "fa-eye-slash" : "fa-eye")"></i></button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    <div class="bg-white dark:bg-slate-800 rounded-xl border dark:border-slate-700 overflow-hidden shadow-sm">
+        <div class="p-4 border-b dark:border-slate-700 bg-gray-50 dark:bg-slate-700/50 flex justify-between items-center">
+            <h3 class="font-bold">Daftar Buckets</h3>
+            <span class="text-[10px] text-gray-400 font-mono">IDCloudHost S3 Compatible</span>
+        </div>
+        <div class="p-10 text-center text-gray-500 italic">
+            <i class="fas fa-archive text-4xl mb-4 opacity-10"></i>
+            <p>Fitur list bucket akan tampil di sini.</p>
+        </div>
+    </div>
+</div>
+
+@if (showCreate)
+{
+    <div class="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl w-full max-w-md p-8 shadow-2xl border dark:border-slate-700">
+            <h3 class="text-lg font-bold mb-6">Buat Bucket Baru</h3>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-[10px] font-bold mb-1 opacity-50 uppercase">Bucket Name</label>
+                    <input @bind="newBucket.name" type="text" placeholder="my-awesome-bucket" class="w-full bg-gray-50 dark:bg-slate-700 p-3 rounded-xl outline-none border-none focus:ring-2 focus:ring-primary font-mono text-sm" />
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold mb-1 opacity-50 uppercase">Billing Account ID</label>
+                    <input @bind="newBucket.billing_account_id" type="text" class="w-full bg-gray-50 dark:bg-slate-700 p-3 rounded-xl outline-none border-none focus:ring-2 focus:ring-primary text-sm" />
+                </div>
+            </div>
+            <div class="flex gap-2 mt-8">
+                <button @onclick="CreateBucket" class="flex-1 bg-primary text-white py-3 rounded-xl font-bold hover:bg-sky-600 transition-all">PROSES BUCKET</button>
+                <button @onclick="() => showCreate = false" class="px-6 py-3 rounded-xl font-bold bg-gray-100 dark:bg-slate-700 hover:opacity-80 transition-all">BATAL</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private dynamic? credentials;
+    private bool showSecret = false;
+    private bool showCreate = false;
+    private BucketCreateModel newBucket = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        credentials = await ApiService.GetAsync<dynamic>("v1/storage/user");
+    }
+
+    private async Task CreateBucket()
+    {
+        if (string.IsNullOrEmpty(newBucket.name)) return;
+        var res = await ApiService.PutAsync<dynamic>("v1/storage/bucket", newBucket);
+        if (res != null) showCreate = false;
+    }
+
+    class BucketCreateModel {
+        public string name { get; set; } = "";
+        public string billing_account_id { get; set; } = "";
+    }
+}

@@ -1,0 +1,148 @@
+@page "/billing"
+@inject IdchService ApiService
+
+<div class="space-y-6">
+    <div class="flex justify-between items-center">
+        <div>
+            <h1 class="text-2xl font-bold">Billing & Invoices</h1>
+            <p class="text-sm text-gray-500">Pantau tagihan dan pembayaran akun IDCloudHost Anda.</p>
+        </div>
+        <button @onclick="() => showBuy = true" class="bg-primary text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-sky-600 transition-all">
+            <i class="fas fa-plus mr-2"></i> Beli Kredit
+        </button>
+    </div>
+
+    <!-- Billing Accounts Section -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl border dark:border-slate-700 overflow-hidden shadow-sm">
+            <div class="p-4 bg-gray-50 dark:bg-slate-700/50 border-b dark:border-slate-700 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <i class="fas fa-wallet text-orange-500"></i>
+                    <h3 class="font-bold">Billing Account</h3>
+                </div>
+            </div>
+            <div class="p-4">
+                @if (billingAccounts == null)
+                {
+                    <p class="text-center text-xs py-4">Memuat data penagihan...</p>
+                }
+                else if (!billingAccounts.Any())
+                {
+                    <p class="text-center text-xs py-10 opacity-50 italic">Tidak ada akun penagihan aktif.</p>
+                }
+                else
+                {
+                    @foreach (var ba in billingAccounts)
+                    {
+                        <div class="flex justify-between items-center p-3 border dark:border-slate-700 rounded-lg mb-2">
+                            <div>
+                                <div class="font-bold">@ba.email</div>
+                                <div class="text-[10px] text-gray-400 font-mono">@ba.id</div>
+                            </div>
+                            <div class="text-right">
+                                <span class="px-2 py-0.5 rounded-full bg-green-100 text-green-600 font-bold uppercase text-[10px]">Active</span>
+                            </div>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+
+        <!-- Latest Invoices Section -->
+        <div class="bg-white dark:bg-slate-800 rounded-2xl border dark:border-slate-700 overflow-hidden shadow-sm">
+            <div class="p-4 bg-gray-50 dark:bg-slate-700/50 border-b dark:border-slate-700 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <i class="fas fa-file-invoice-dollar text-primary"></i>
+                    <h3 class="font-bold">Invoices</h3>
+                </div>
+            </div>
+            <div class="p-4">
+                @if (invoices == null)
+                {
+                    <p class="text-center text-xs py-4">Memuat tagihan...</p>
+                }
+                else if (!invoices.Any())
+                {
+                    <p class="text-center text-xs py-10 opacity-50 italic">Tidak ada tagihan tertunggak.</p>
+                }
+                else
+                {
+                    @foreach (var inv in invoices)
+                    {
+                        <div class="flex justify-between items-center p-3 border dark:border-slate-700 rounded-lg mb-2">
+                            <div>
+                                <div class="font-bold">Invoice #@inv.invoice_id</div>
+                                <div class="text-[10px] text-gray-400">@inv.date</div>
+                            </div>
+                            <div class="text-right">
+                                <div class="font-bold text-red-500">Rp @inv.amount</div>
+                                <button @onclick="() => PayInvoice(inv.invoice_id)" class="text-[10px] font-bold text-primary hover:underline">PAY NOW</button>
+                            </div>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (showBuy)
+{
+    <div class="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl w-full max-w-md p-8 shadow-2xl border dark:border-slate-700">
+            <h3 class="text-lg font-bold mb-6">Beli Kredit Cloud</h3>
+            <div class="space-y-4">
+                 <div>
+                    <label class="block text-[10px] font-bold mb-1 opacity-50 uppercase">Amount (Rp)</label>
+                    <input @bind="buyModel.amount" type="number" step="10000" class="w-full bg-gray-50 dark:bg-slate-700 p-3 rounded-xl outline-none border-none focus:ring-2 focus:ring-primary font-bold text-lg" />
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold mb-1 opacity-50 uppercase">Payment Method ID</label>
+                    <input @bind="buyModel.payment_object_id" type="text" placeholder="1 (Bank Transfer)" class="w-full bg-gray-50 dark:bg-slate-700 p-3 rounded-xl outline-none border-none focus:ring-2 focus:ring-primary text-sm" />
+                </div>
+            </div>
+            <div class="flex gap-2 mt-8">
+                <button @onclick="BuyCredit" class="flex-1 bg-primary text-white py-3 rounded-xl font-bold hover:bg-sky-600 transition-all shadow-lg shadow-sky-500/20">TOP UP</button>
+                <button @onclick="() => showBuy = false" class="px-6 py-3 rounded-xl font-bold bg-gray-100 dark:bg-slate-700 hover:opacity-80 transition-all">BATAL</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<dynamic>? billingAccounts;
+    private List<dynamic>? invoices;
+    private bool showBuy = false;
+    private BuyModel buyModel = new() { amount = 50000 };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadBillingData();
+    }
+
+    private async Task LoadBillingData()
+    {
+        billingAccounts = await ApiService.GetAsync<List<dynamic>>("v1/payment/billing_account/list") ?? new();
+        invoices = await ApiService.GetAsync<List<dynamic>>("v1/payment/invoice/list") ?? new();
+    }
+
+    private async Task BuyCredit()
+    {
+        var res = await ApiService.PostAsync<dynamic>("v1/payment/credit/buy", buyModel);
+        if (res != null) {
+            showBuy = false;
+            await LoadBillingData();
+        }
+    }
+
+    private async Task PayInvoice(string invId)
+    {
+        await ApiService.PostAsync<dynamic>("v1/payment/pay_invoice", new { invoice_id = invId });
+        await LoadBillingData();
+    }
+
+    class BuyModel {
+        public int amount { get; set; }
+        public string payment_object_id { get; set; } = "";
+    }
+}

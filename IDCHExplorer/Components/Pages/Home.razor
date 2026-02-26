@@ -1,0 +1,127 @@
+@page "/"
+@inject IdchService ApiService
+
+<div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+    <!-- Stat Cards -->
+    <div class="bg-white dark:bg-slate-800 p-6 rounded-2xl border dark:border-slate-700 shadow-sm">
+        <div class="flex items-center justify-between mb-4">
+            <span class="text-sm font-medium opacity-60">Status Koneksi</span>
+            <i class="fas fa-signal text-green-500"></i>
+        </div>
+        <h3 class="text-2xl font-bold">Terhubung</h3>
+        <p class="text-xs text-gray-400 mt-2">API Key tervalidasi</p>
+    </div>
+
+    <div class="bg-white dark:bg-slate-800 p-6 rounded-2xl border dark:border-slate-700 shadow-sm">
+        <div class="flex items-center justify-between mb-4">
+            <span class="text-sm font-medium opacity-60">Virtual Machines</span>
+            <i class="fas fa-server text-primary"></i>
+        </div>
+        <h3 class="text-2xl font-bold">@vmCount</h3>
+        <p class="text-xs text-gray-400 mt-2">VM yang aktif saat ini</p>
+    </div>
+
+    <div class="bg-white dark:bg-slate-800 p-6 rounded-2xl border dark:border-slate-700 shadow-sm">
+        <div class="flex items-center justify-between mb-4">
+            <span class="text-sm font-medium opacity-60">Billing Status</span>
+            <i class="fas fa-wallet text-orange-500"></i>
+        </div>
+        <h3 class="text-2xl font-bold">Active</h3>
+        <p class="text-xs text-gray-400 mt-2">Akun penagihan normal</p>
+    </div>
+</div>
+
+<div class="mt-8 grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div>
+        <h2 class="text-xl font-bold mb-4">Informasi Profil</h2>
+        <div class="bg-white dark:bg-slate-800 rounded-2xl border dark:border-slate-700 p-6">
+            @if (user == null)
+            {
+                <div class="animate-pulse space-y-4">
+                    <div class="h-4 bg-gray-200 dark:bg-slate-700 rounded w-3/4"></div>
+                    <div class="h-4 bg-gray-200 dark:bg-slate-700 rounded w-1/2"></div>
+                </div>
+            }
+            else
+            {
+                <div class="space-y-4">
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-[10px] uppercase font-bold opacity-40">First Name</label>
+                            <input @bind="profileModel.first_name" class="w-full bg-gray-50 dark:bg-slate-900 border-none rounded-lg p-2 text-sm" />
+                        </div>
+                        <div>
+                            <label class="text-[10px] uppercase font-bold opacity-40">Last Name</label>
+                            <input @bind="profileModel.last_name" class="w-full bg-gray-50 dark:bg-slate-900 border-none rounded-lg p-2 text-sm" />
+                        </div>
+                    </div>
+                    <div>
+                        <label class="text-[10px] uppercase font-bold opacity-40">Phone Number</label>
+                        <input @bind="profileModel.phone_number" class="w-full bg-gray-50 dark:bg-slate-900 border-none rounded-lg p-2 text-sm" />
+                    </div>
+                    <div>
+                        <label class="text-[10px] uppercase font-bold opacity-40">Personal ID</label>
+                        <input @bind="profileModel.personal_id_number" class="w-full bg-gray-50 dark:bg-slate-900 border-none rounded-lg p-2 text-sm" />
+                    </div>
+                    <button @onclick="UpdateProfile" class="w-full bg-primary text-white py-2 rounded-lg text-sm font-bold mt-2 hover:opacity-90">Simpan Perubahan</button>
+                    @if (!string.IsNullOrEmpty(statusMsg)) { <p class="text-[10px] text-green-500 text-center mt-2">@statusMsg</p> }
+                </div>
+            }
+        </div>
+    </div>
+
+    <div>
+        <h2 class="text-xl font-bold mb-4">Raw User Data</h2>
+        <div class="bg-slate-900 text-green-400 p-6 rounded-2xl font-mono text-xs overflow-auto max-h-[300px]">
+            @if (user != null)
+            {
+                <pre>@Newtonsoft.Json.JsonConvert.SerializeObject(user, Newtonsoft.Json.Formatting.Indented)</pre>
+            }
+            else
+            {
+                <p>No user data loaded.</p>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private dynamic? user;
+    private int vmCount = 0;
+    private ProfileModel profileModel = new();
+    private string statusMsg = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        user = await ApiService.GetAsync<dynamic>("v1/user-resource/user");
+        if (user != null)
+        {
+            // Try to map existing data
+            try {
+                profileModel.first_name = user.profile_data?.first_name ?? "";
+                profileModel.last_name = user.profile_data?.last_name ?? "";
+                profileModel.phone_number = user.profile_data?.phone_number ?? "";
+                profileModel.personal_id_number = user.profile_data?.personal_id_number ?? "";
+            } catch {}
+        }
+        var vms = await ApiService.GetAsync<List<dynamic>>("v1/user-resource/vm/list");
+        vmCount = vms?.Count ?? 0;
+    }
+
+    private async Task UpdateProfile()
+    {
+        statusMsg = "Updating...";
+        var res = await ApiService.PatchAsync<dynamic>("v1/user-resource/user/profile", profileModel);
+        statusMsg = res != null ? "Profil berhasil diperbarui!" : "Gagal memperbarui profil.";
+        StateHasChanged();
+        await Task.Delay(3000);
+        statusMsg = "";
+    }
+
+    class ProfileModel {
+        public string first_name { get; set; } = "";
+        public string last_name { get; set; } = "";
+        public string phone_number { get; set; } = "";
+        public string personal_id_number { get; set; } = "";
+    }
+}

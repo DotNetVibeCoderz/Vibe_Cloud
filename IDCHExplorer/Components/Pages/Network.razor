@@ -1,0 +1,148 @@
+@page "/network"
+@inject IdchService ApiService
+
+<div class="space-y-6">
+    <div class="flex justify-between items-center">
+        <div>
+            <h1 class="text-2xl font-bold">Networking</h1>
+            <p class="text-sm text-gray-500">Kelola jaringan privat dan IP mengambang (Floating IP).</p>
+        </div>
+        <div class="flex gap-2">
+            <button @onclick="() => showCreateNet = true" class="bg-primary text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-sky-600 transition-all">
+                <i class="fas fa-plus mr-2"></i> Buat Private Network
+            </button>
+            <button @onclick="() => showCreateIP = true" class="bg-white dark:bg-slate-700 border border-gray-200 dark:border-slate-600 px-4 py-2 rounded-lg text-sm font-medium hover:bg-gray-100 dark:hover:bg-slate-600 transition-all">
+                <i class="fas fa-plus mr-2"></i> Buat Floating IP
+            </button>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <!-- Private Networks Section -->
+        <div class="bg-white dark:bg-slate-800 rounded-2xl border dark:border-slate-700 overflow-hidden shadow-sm">
+            <div class="p-4 bg-gray-50 dark:bg-slate-700/50 border-b dark:border-slate-700 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <i class="fas fa-project-diagram text-primary"></i>
+                    <h3 class="font-bold">Private Networks</h3>
+                </div>
+            </div>
+            <div class="p-4">
+                @if (networks == null)
+                {
+                    <p class="text-center text-xs py-4">Memuat jaringan...</p>
+                }
+                else if (!networks.Any())
+                {
+                    <p class="text-center text-xs py-10 opacity-50 italic">Belum ada private network.</p>
+                }
+                else
+                {
+                    <div class="space-y-2">
+                        @foreach (var net in networks)
+                        {
+                            <div class="flex justify-between items-center p-3 bg-gray-50 dark:bg-slate-700 rounded-lg">
+                                <div>
+                                    <div class="font-bold">@net.name</div>
+                                    <div class="text-[10px] font-mono text-gray-400">@net.uuid</div>
+                                </div>
+                                <button class="text-red-500 hover:underline text-[10px] font-bold">DELETE</button>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+
+        <!-- Floating IPs Section -->
+        <div class="bg-white dark:bg-slate-800 rounded-2xl border dark:border-slate-700 overflow-hidden shadow-sm">
+            <div class="p-4 bg-gray-50 dark:bg-slate-700/50 border-b dark:border-slate-700 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <i class="fas fa-globe text-orange-500"></i>
+                    <h3 class="font-bold">Floating IPs</h3>
+                </div>
+            </div>
+            <div class="p-4">
+                 <p class="text-center text-xs py-10 opacity-50 italic text-sm">Fitur floating IP akan tampil di sini setelah data IP dimuat.</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (showCreateNet)
+{
+    <div class="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl w-full max-w-md p-8 shadow-2xl border dark:border-slate-700">
+            <h3 class="text-lg font-bold mb-6">Buat Private Network</h3>
+            <div>
+                <label class="block text-[10px] font-bold mb-1 opacity-50 uppercase">Network Name</label>
+                <input @bind="newNetName" type="text" placeholder="Internal Net" class="w-full bg-gray-50 dark:bg-slate-700 p-3 rounded-xl outline-none border-none focus:ring-2 focus:ring-primary" />
+            </div>
+            <div class="flex gap-2 mt-8">
+                <button @onclick="CreateNetwork" class="flex-1 bg-primary text-white py-3 rounded-xl font-bold hover:bg-sky-600 transition-all">BUAT SEKARANG</button>
+                <button @onclick="() => showCreateNet = false" class="px-6 py-3 rounded-xl font-bold bg-gray-100 dark:bg-slate-700 hover:opacity-80 transition-all">BATAL</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (showCreateIP)
+{
+    <div class="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl w-full max-w-md p-8 shadow-2xl border dark:border-slate-700">
+            <h3 class="text-lg font-bold mb-6">Beli Floating IP</h3>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-[10px] font-bold mb-1 opacity-50 uppercase">Name IP</label>
+                    <input @bind="newIP.name" type="text" class="w-full bg-gray-50 dark:bg-slate-700 p-3 rounded-xl outline-none border-none focus:ring-2 focus:ring-primary" />
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold mb-1 opacity-50 uppercase">Billing Account ID</label>
+                    <input @bind="newIP.billing_account_id" type="text" class="w-full bg-gray-50 dark:bg-slate-700 p-3 rounded-xl outline-none border-none focus:ring-2 focus:ring-primary" />
+                </div>
+            </div>
+            <div class="flex gap-2 mt-8">
+                <button @onclick="CreateFloatingIP" class="flex-1 bg-orange-500 text-white py-3 rounded-xl font-bold hover:bg-orange-600 transition-all">ORDER IP</button>
+                <button @onclick="() => showCreateIP = false" class="px-6 py-3 rounded-xl font-bold bg-gray-100 dark:bg-slate-700 hover:opacity-80 transition-all">BATAL</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<dynamic>? networks;
+    private bool showCreateNet = false;
+    private bool showCreateIP = false;
+    private string newNetName = "";
+    private IPCreateModel newIP = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadNetworks();
+    }
+
+    private async Task LoadNetworks()
+    {
+        networks = await ApiService.GetAsync<List<dynamic>>("v1/network/networks") ?? new();
+    }
+
+    private async Task CreateNetwork()
+    {
+        if (string.IsNullOrEmpty(newNetName)) return;
+        var res = await ApiService.PostAsync<dynamic>("v1/network/network", new { name = newNetName });
+        if (res != null) {
+            showCreateNet = false;
+            await LoadNetworks();
+        }
+    }
+
+    private async Task CreateFloatingIP()
+    {
+        var res = await ApiService.PostAsync<dynamic>("v1/network/ip_addresses", newIP);
+        if (res != null) showCreateIP = false;
+    }
+
+    class IPCreateModel {
+        public string name { get; set; } = "";
+        public string billing_account_id { get; set; } = "";
+    }
+}
