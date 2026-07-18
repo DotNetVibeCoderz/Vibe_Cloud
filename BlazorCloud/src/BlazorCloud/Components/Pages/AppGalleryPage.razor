@@ -1,0 +1,126 @@
+@page "/gallery"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@inject AppGalleryService Gallery
+@inject CurrentUserService CurrentUser
+@inject ToastService Toasts
+@inject NavigationManager Nav
+
+<PageTitle>App Gallery — BlazorCloud</PageTitle>
+
+<div class="card-title">
+    <h1>🧩 App Gallery</h1>
+    <AuthorizeView Policy="AdminOnly">
+        <button class="btn btn-primary" @onclick="() => { _form = new(); _showEdit = true; }">＋ Tambah App</button>
+    </AuthorizeView>
+</div>
+
+<div class="tabs">
+    <span class="tab @(_category == "" ? "active" : "")" @onclick="@(() => _category = "")">Semua</span>
+    @foreach (var cat in _items.Select(i => i.Category).Distinct().OrderBy(c => c))
+    {
+        <span class="tab @(_category == cat ? "active" : "")" @onclick="() => _category = cat">@cat</span>
+    }
+</div>
+
+<div class="grid-gallery">
+    @foreach (var app in _items.Where(i => _category == "" || i.Category == _category))
+    {
+        <div class="card hoverable gallery-card" style="margin-bottom:0;@(app.Enabled ? "" : "opacity:.5")">
+            <div style="display:flex;justify-content:space-between;align-items:start">
+                <span class="g-icon" style="background:var(--purple-soft)">@app.Icon</span>
+                <span class="badge badge-purple">@app.Category</span>
+            </div>
+            <div>
+                <b>@app.Name</b> <small style="color:var(--text-muted)">v@(app.Version)</small>
+                <div style="font-size:.74rem;color:var(--text-muted)">@app.Description</div>
+            </div>
+            <div style="font-size:.76rem">
+                🏢 @app.Publisher · 💻 min @app.MinVcpu vCPU/@app.MinRamGb GB<br />
+                💰 <b>Rp @app.PricePerMonth.ToString("N0")</b>/bulan
+            </div>
+            <div style="display:flex;gap:6px;justify-content:flex-end">
+                <button class="btn btn-sm btn-accent" @onclick="@(() => Nav.NavigateTo("/vms"))">🚀 Deploy ke VM</button>
+                <AuthorizeView Policy="AdminOnly">
+                    <button class="btn btn-sm" @onclick="() => { _form = Clone(app); _showEdit = true; }">✏️</button>
+                    <button class="btn btn-sm btn-danger" @onclick="() => _deleteTarget = app">🗑</button>
+                </AuthorizeView>
+            </div>
+        </div>
+    }
+</div>
+
+@if (_showEdit)
+{
+    <Modal Title="@(_form.Publisher == "" ? "Tambah App" : $"Edit {_form.Name}")" OnClose="() => _showEdit = false">
+        <div class="form-row">
+            <div class="field"><label>Nama</label><input class="input" @bind="_form.Name" /></div>
+            <div class="field"><label>Icon (emoji)</label><input class="input" @bind="_form.Icon" /></div>
+        </div>
+        <div class="form-row">
+            <div class="field"><label>Kategori</label><input class="input" @bind="_form.Category" placeholder="ERP / CRM / BI / …" /></div>
+            <div class="field"><label>Versi</label><input class="input" @bind="_form.Version" /></div>
+        </div>
+        <div class="field"><label>Deskripsi</label><textarea class="input" @bind="_form.Description"></textarea></div>
+        <div class="form-row">
+            <div class="field"><label>Publisher</label><input class="input" @bind="_form.Publisher" /></div>
+            <div class="field"><label>Harga / bulan (IDR)</label><input class="input" type="number" @bind="_form.PricePerMonth" /></div>
+        </div>
+        <div class="form-row-3">
+            <div class="field"><label>Min vCPU</label><input class="input" type="number" @bind="_form.MinVcpu" /></div>
+            <div class="field"><label>Min RAM (GB)</label><input class="input" type="number" @bind="_form.MinRamGb" /></div>
+            <div class="field"><label style="display:flex;gap:6px;align-items:center;text-transform:none"><input type="checkbox" @bind="_form.Enabled" /> Aktif</label></div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px">
+            <button class="btn" @onclick="() => _showEdit = false">Batal</button>
+            <button class="btn btn-primary" disabled="@(string.IsNullOrWhiteSpace(_form.Name))" @onclick="SaveAsync">💾 Simpan</button>
+        </div>
+    </Modal>
+}
+
+@if (_deleteTarget is not null)
+{
+    <Modal Title="Hapus app dari gallery?" OnClose="() => _deleteTarget = null">
+        <p><b>@_deleteTarget.Name</b> akan dihapus dari katalog.</p>
+        <div style="display:flex;justify-content:flex-end;gap:10px">
+            <button class="btn" @onclick="() => _deleteTarget = null">Batal</button>
+            <button class="btn btn-danger" @onclick="DeleteAsync">🗑 Hapus</button>
+        </div>
+    </Modal>
+}
+
+@code {
+    private List<AppGalleryItem> _items = [];
+    private string _category = "";
+    private bool _showEdit;
+    private AppGalleryItem _form = new();
+    private AppGalleryItem? _deleteTarget;
+
+    protected override async Task OnInitializedAsync() => _items = await Gallery.ListAsync(includeDisabled: true);
+
+    private static AppGalleryItem Clone(AppGalleryItem a) => new()
+    {
+        Id = a.Id, Name = a.Name, Category = a.Category, Description = a.Description, Icon = a.Icon,
+        Version = a.Version, Publisher = a.Publisher, MinVcpu = a.MinVcpu, MinRamGb = a.MinRamGb,
+        PricePerMonth = a.PricePerMonth, Enabled = a.Enabled,
+    };
+
+    private async Task SaveAsync()
+    {
+        var me = await CurrentUser.GetAsync();
+        await Gallery.SaveAsync(_form, me.UserName);
+        Toasts.Show($"App '{_form.Name}' disimpan.");
+        _showEdit = false;
+        _items = await Gallery.ListAsync(includeDisabled: true);
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (_deleteTarget is null) return;
+        var me = await CurrentUser.GetAsync();
+        await Gallery.DeleteAsync(_deleteTarget.Id, me.UserName);
+        Toasts.Show($"App '{_deleteTarget.Name}' dihapus.");
+        _deleteTarget = null;
+        _items = await Gallery.ListAsync(includeDisabled: true);
+    }
+}

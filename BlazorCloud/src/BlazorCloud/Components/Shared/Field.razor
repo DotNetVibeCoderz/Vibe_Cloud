@@ -1,0 +1,31 @@
+@* Settings form field bound to a config key inside a shared dictionary *@
+<div class="field">
+    <label>@Label</label>
+    @if (Options is not null)
+    {
+        <select class="input" value="@Vals.GetValueOrDefault(K)" @onchange="e => Vals[K] = e.Value?.ToString()">
+            @foreach (var o in Options)
+            {
+                <option value="@o">@o</option>
+            }
+        </select>
+    }
+    else if (TextArea)
+    {
+        <textarea class="input" value="@Vals.GetValueOrDefault(K)" @onchange="e => Vals[K] = e.Value?.ToString()"></textarea>
+    }
+    else
+    {
+        <input class="input" type="@(Secret ? "password" : "text")" value="@Vals.GetValueOrDefault(K)"
+               @onchange="e => Vals[K] = e.Value?.ToString()" placeholder="@(Secret ? "•••" : "")" />
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string K { get; set; } = "";
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public Dictionary<string, string?> Vals { get; set; } = [];
+    [Parameter] public bool Secret { get; set; }
+    [Parameter] public bool TextArea { get; set; }
+    [Parameter] public string[]? Options { get; set; }
+}

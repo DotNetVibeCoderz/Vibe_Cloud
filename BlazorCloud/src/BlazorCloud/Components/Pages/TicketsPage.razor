@@ -1,0 +1,163 @@
+@page "/tickets"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@inject TicketService Tickets
+@inject CurrentUserService CurrentUser
+@inject ToastService Toasts
+
+<PageTitle>Tickets — BlazorCloud</PageTitle>
+
+<div class="card-title">
+    <h1>🎫 Support Tickets</h1>
+    <button class="btn btn-primary" @onclick="() => { _newTitle = _newDesc = string.Empty; _showCreate = true; }">＋ Buat Tiket</button>
+</div>
+
+<div class="tabs">
+    @foreach (var f in new[] { "Semua", "Open", "InProgress", "Resolved" })
+    {
+        <span class="tab @(_filter == f ? "active" : "")" @onclick="() => _filter = f">@f</span>
+    }
+</div>
+
+@foreach (var t in Filtered)
+{
+    <div class="card hoverable" @onclick="() => _expanded = _expanded == t.Id ? null : t.Id" style="cursor:pointer">
+        <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">
+            <div>
+                <b>@t.Number</b> — @t.Title
+                <div style="font-size:.78rem;color:var(--text-muted)">
+                    @t.CreatedByName · @t.Category · dibuat @t.CreatedAt.ToLocalTime().ToString("dd MMM yyyy")
+                    @(t.AssignedTo is not null ? $" · ditangani {t.AssignedTo}" : "")
+                </div>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center">
+                <span class="badge @PriorityClass(t.Priority)">@t.Priority</span>
+                <span class="badge @StatusClass(t.Status)">@t.Status</span>
+                <span>@(_expanded == t.Id ? "▲" : "▼")</span>
+            </div>
+        </div>
+
+        @if (_expanded == t.Id)
+        {
+            <div style="margin-top:12px;border-top:2px dashed color-mix(in srgb, var(--border) 25%, transparent);padding-top:10px" @onclick:stopPropagation>
+                <p>@t.Description</p>
+                @foreach (var c in t.Comments.OrderBy(c => c.CreatedAt))
+                {
+                    <div class="event-row">
+                        <time>@c.CreatedAt.ToLocalTime().ToString("dd MMM HH:mm")</time>
+                        <span><b>@c.AuthorName:</b> @c.Body</span>
+                    </div>
+                }
+                <div style="display:flex;gap:8px;margin-top:10px">
+                    <input class="input" style="flex:1" placeholder="Tulis komentar…" @bind="_comment" />
+                    <button class="btn btn-sm" @onclick="() => CommentAsync(t)">💬 Kirim</button>
+                </div>
+                <AuthorizeView Policy="Operators">
+                    <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">
+                        @foreach (var s in Enum.GetValues<TicketStatus>())
+                        {
+                            <button class="btn btn-sm @(t.Status == s ? "btn-accent" : "")" @onclick="() => SetStatusAsync(t, s)">@s</button>
+                        }
+                    </div>
+                </AuthorizeView>
+            </div>
+        }
+    </div>
+}
+
+@if (Filtered.Count == 0)
+{
+    <div class="empty-state"><div class="big">🎉</div>Tidak ada tiket @(_filter == "Semua" ? "" : _filter).</div>
+}
+
+@if (_showCreate)
+{
+    <Modal Title="Buat Tiket Support" OnClose="() => _showCreate = false">
+        <div class="field"><label>Judul</label><input class="input" @bind="_newTitle" /></div>
+        <div class="field"><label>Deskripsi</label><textarea class="input" @bind="_newDesc"></textarea></div>
+        <div class="form-row">
+            <div class="field">
+                <label>Prioritas</label>
+                <select class="input" @bind="_newPriority">
+                    @foreach (var p in Enum.GetValues<TicketPriority>())
+                    {
+                        <option value="@p">@p</option>
+                    }
+                </select>
+            </div>
+            <div class="field">
+                <label>Kategori</label>
+                <select class="input" @bind="_newCategory">
+                    <option>General</option><option>Compute</option><option>GPU</option><option>Database</option>
+                    <option>Kubernetes</option><option>Storage</option><option>Network</option><option>Billing</option><option>Security</option>
+                </select>
+            </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px">
+            <button class="btn" @onclick="() => _showCreate = false">Batal</button>
+            <button class="btn btn-primary" disabled="@(string.IsNullOrWhiteSpace(_newTitle))" @onclick="CreateAsync">🎫 Buat</button>
+        </div>
+    </Modal>
+}
+
+@code {
+    private List<Ticket> _list = [];
+    private string _filter = "Semua";
+    private Guid? _expanded;
+    private string _comment = "";
+    private bool _showCreate;
+    private string _newTitle = "", _newDesc = "", _newCategory = "General";
+    private TicketPriority _newPriority = TicketPriority.Medium;
+    private CurrentUser? _me;
+
+    private List<Ticket> Filtered => _filter switch
+    {
+        "Open" => _list.Where(t => t.Status == TicketStatus.Open).ToList(),
+        "InProgress" => _list.Where(t => t.Status is TicketStatus.InProgress or TicketStatus.WaitingCustomer).ToList(),
+        "Resolved" => _list.Where(t => t.Status is TicketStatus.Resolved or TicketStatus.Closed).ToList(),
+        _ => _list,
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        _me = await CurrentUser.GetAsync();
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync() => _list = await Tickets.ListAsync(_me!.CanOperate ? null : _me.Id);
+
+    private static string StatusClass(TicketStatus s) => s switch
+    {
+        TicketStatus.Open => "badge-red", TicketStatus.InProgress => "badge-yellow",
+        TicketStatus.WaitingCustomer => "badge-purple", TicketStatus.Resolved => "badge-green", _ => "badge-gray",
+    };
+
+    private static string PriorityClass(TicketPriority p) => p switch
+    {
+        TicketPriority.Critical => "badge-red", TicketPriority.High => "badge-yellow",
+        TicketPriority.Medium => "badge-blue", _ => "badge-gray",
+    };
+
+    private async Task CreateAsync()
+    {
+        var t = await Tickets.CreateAsync(_me!.Id, _me.FullName, _newTitle, _newDesc, _newCategory, _newPriority);
+        Toasts.Show($"Tiket {t.Number} dibuat.");
+        _showCreate = false;
+        await ReloadAsync();
+    }
+
+    private async Task CommentAsync(Ticket t)
+    {
+        if (string.IsNullOrWhiteSpace(_comment)) return;
+        await Tickets.CommentAsync(t.Id, _me!.FullName, _comment);
+        _comment = "";
+        await ReloadAsync();
+    }
+
+    private async Task SetStatusAsync(Ticket t, TicketStatus s)
+    {
+        await Tickets.SetStatusAsync(t.Id, s, _me!.FullName);
+        Toasts.Show($"{t.Number} → {s}");
+        await ReloadAsync();
+    }
+}

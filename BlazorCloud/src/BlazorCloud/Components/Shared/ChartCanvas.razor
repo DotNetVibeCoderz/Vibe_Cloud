@@ -1,0 +1,19 @@
+@inject IJSRuntime JS
+
+<div class="chart-box" style="height:@(Height)px">
+    <canvas id="@_id"></canvas>
+</div>
+
+@code {
+    private readonly string _id = "ch-" + Guid.NewGuid().ToString("N")[..8];
+
+    /// <summary>Chart.js 2.x config object (anonymous object, lowercase property names).</summary>
+    [Parameter] public object? Config { get; set; }
+    [Parameter] public int Height { get; set; } = 260;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Config is not null)
+            await JS.InvokeVoidAsync("bcloud.renderChart", _id, Config);
+    }
+}

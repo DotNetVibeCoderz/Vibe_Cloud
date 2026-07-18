@@ -1,0 +1,84 @@
+@page "/payments/pay/{TxId:guid}"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@inject PaymentService Payments
+@inject CurrentUserService CurrentUser
+@inject NavigationManager Nav
+
+<PageTitle>Checkout — BlazorCloud</PageTitle>
+
+@if (_tx is null)
+{
+    <div class="skeleton" style="height:280px;max-width:480px;margin:40px auto"></div>
+}
+else
+{
+    <div style="max-width:480px;margin:24px auto">
+        <div class="card">
+            <div style="text-align:center;margin-bottom:14px">
+                <div style="font-size:2.4rem">@(_tx.Status == PaymentStatus.Paid ? "✅" : "💳")</div>
+                <h2 style="margin:4px 0">Checkout Simulasi — @_tx.Provider</h2>
+                <span class="badge badge-blue">🧪 tidak ada uang sungguhan yang berpindah</span>
+            </div>
+
+            <div class="table-wrap" style="box-shadow:none">
+                <table class="tbl">
+                    <tbody>
+                        <tr><td>Invoice</td><td style="text-align:right"><b>@_tx.InvoiceNumber</b></td></tr>
+                        <tr><td>Deskripsi</td><td style="text-align:right">@_tx.Description</td></tr>
+                        <tr><td>Atas nama</td><td style="text-align:right">@_tx.OwnerName</td></tr>
+                        <tr><td>Total</td><td style="text-align:right"><b style="font-size:1.2rem">@_tx.Currency @_tx.Amount.ToString("N0")</b></td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            @if (_tx.Status == PaymentStatus.Paid)
+            {
+                <div class="toast ok" style="text-align:center;margin-top:14px">
+                    Pembayaran diterima @(_tx.PaidAt?.ToLocalTime().ToString("dd MMM yyyy HH:mm")) via @_tx.PaidVia 🎉
+                </div>
+                <a class="btn btn-primary" style="width:100%;justify-content:center;margin-top:12px" href="/payments">← Kembali ke Payments</a>
+            }
+            else
+            {
+                <div class="field" style="margin-top:14px">
+                    <label>Metode pembayaran (simulasi)</label>
+                    <select class="input" @bind="_method">
+                        <option value="gopay">GoPay</option>
+                        <option value="ovo">OVO</option>
+                        <option value="qris">QRIS</option>
+                        <option value="va_bca">VA BCA</option>
+                        <option value="va_mandiri">VA Mandiri</option>
+                        <option value="credit_card">Kartu Kredit</option>
+                    </select>
+                </div>
+                <div style="display:flex;gap:10px">
+                    <a class="btn" style="flex:1;justify-content:center" href="/payments">Batal</a>
+                    <button class="btn btn-success" style="flex:2;justify-content:center" disabled="@_busy" @onclick="PayAsync">
+                        @(_busy ? "⏳ Memproses…" : $"Bayar {_tx.Currency} {_tx.Amount:N0}")
+                    </button>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid TxId { get; set; }
+
+    private PaymentTransaction? _tx;
+    private string _method = "gopay";
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync() => _tx = await Payments.GetAsync(TxId);
+
+    private async Task PayAsync()
+    {
+        _busy = true;
+        await Task.Delay(Random.Shared.Next(700, 1600)); // gateway latency
+        var me = await CurrentUser.GetAsync();
+        await Payments.MarkPaidAsync(TxId, $"{_method} (sim)", me.UserName);
+        _tx = await Payments.GetAsync(TxId);
+        _busy = false;
+    }
+}

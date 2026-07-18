@@ -1,0 +1,125 @@
+@page "/storage"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@inject StorageService Storage
+@inject CurrentUserService CurrentUser
+@inject ToastService Toasts
+
+<PageTitle>Storage — BlazorCloud</PageTitle>
+
+<div class="card-title">
+    <h1>🪣 Storage</h1>
+    <button class="btn btn-primary" @onclick="() => { _form = new(); _showCreate = true; }">＋ Buat Bucket</button>
+</div>
+
+<div class="grid-gallery">
+    @foreach (var b in _list)
+    {
+        var pct = b.QuotaGb == 0 ? 0 : b.UsedGb / b.QuotaGb * 100;
+        <div class="card hoverable gallery-card" style="margin-bottom:0">
+            <div style="display:flex;justify-content:space-between;align-items:start">
+                <span class="g-icon" style="background:var(--@(ProviderColor(b.Provider))-soft)">@ProviderIcon(b.Provider)</span>
+                <StatusBadge Status="b.Status" />
+            </div>
+            <div>
+                <b>@b.Name</b>
+                <div style="font-size:.75rem;color:var(--text-muted)">@b.Provider · @b.OwnerName</div>
+            </div>
+            <code style="font-size:.72rem;word-break:break-all">@b.Endpoint</code>
+            <div>
+                <div style="display:flex;justify-content:space-between;font-size:.78rem;margin-bottom:3px">
+                    <span>@($"{b.UsedGb:F1}") / @b.QuotaGb GB</span><b>@($"{pct:F0}")%</b>
+                </div>
+                <div class="progress-track">
+                    <div class="progress-fill" style="width:@($"{Math.Min(100, pct):F0}")%;background:@(pct > 85 ? "var(--danger)" : pct > 65 ? "var(--warning)" : "var(--success)")"></div>
+                </div>
+            </div>
+            <button class="btn btn-sm btn-danger" style="align-self:flex-end" @onclick="() => _deleteTarget = b">🗑 Hapus</button>
+        </div>
+    }
+</div>
+
+@if (_list.Count == 0)
+{
+    <div class="empty-state"><div class="big">🪣</div>Belum ada bucket.</div>
+}
+
+@if (_showCreate)
+{
+    <Modal Title="Buat Storage Bucket" OnClose="() => _showCreate = false">
+        <div class="field"><label>Nama bucket</label><input class="input" @bind="_form.Name" placeholder="app-assets" /></div>
+        <div class="form-row">
+            <div class="field">
+                <label>Provider</label>
+                <select class="input" @bind="_form.Provider">
+                    @foreach (var p in Enum.GetValues<StorageProviderKind>())
+                    {
+                        <option value="@p">@ProviderIcon(p) @p</option>
+                    }
+                </select>
+            </div>
+            <div class="field"><label>Quota (GB)</label><input class="input" type="number" @bind="_form.QuotaGb" /></div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px">
+            <button class="btn" @onclick="() => _showCreate = false">Batal</button>
+            <button class="btn btn-primary" disabled="@(_busy || string.IsNullOrWhiteSpace(_form.Name))" @onclick="CreateAsync">🚀 Buat</button>
+        </div>
+    </Modal>
+}
+
+@if (_deleteTarget is not null)
+{
+    <Modal Title="Hapus bucket?" OnClose="() => _deleteTarget = null">
+        <p>Bucket <b>@_deleteTarget.Name</b> (@($"{_deleteTarget.UsedGb:F1}") GB data) akan dihapus permanen.</p>
+        <div style="display:flex;justify-content:flex-end;gap:10px">
+            <button class="btn" @onclick="() => _deleteTarget = null">Batal</button>
+            <button class="btn btn-danger" disabled="@_busy" @onclick="DeleteAsync">🗑 Hapus</button>
+        </div>
+    </Modal>
+}
+
+@code {
+    private List<StorageBucket> _list = [];
+    private bool _showCreate, _busy;
+    private StorageBucket? _deleteTarget;
+    private StorageBucket _form = new();
+
+    protected override async Task OnInitializedAsync() => _list = await Storage.ListAsync();
+
+    private static string ProviderIcon(StorageProviderKind p) => p switch
+    {
+        StorageProviderKind.S3 => "📦", StorageProviderKind.MinIO => "🪣",
+        StorageProviderKind.AzureBlob => "☁️", _ => "📁",
+    };
+
+    private static string ProviderColor(StorageProviderKind p) => p switch
+    {
+        StorageProviderKind.S3 => "warning", StorageProviderKind.MinIO => "danger",
+        StorageProviderKind.AzureBlob => "primary", _ => "teal",
+    };
+
+    private async Task CreateAsync()
+    {
+        _busy = true;
+        var me = await CurrentUser.GetAsync();
+        _form.OwnerId = me.Id;
+        _form.OwnerName = me.FullName;
+        var result = await Storage.CreateAsync(_form, me.UserName);
+        Toasts.Show(result.Message, result.Success);
+        if (result.Success) _showCreate = false;
+        _list = await Storage.ListAsync();
+        _busy = false;
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (_deleteTarget is null) return;
+        _busy = true;
+        var me = await CurrentUser.GetAsync();
+        var result = await Storage.DeleteAsync(_deleteTarget.Id, me.UserName);
+        Toasts.Show(result.Message, result.Success);
+        _deleteTarget = null;
+        _list = await Storage.ListAsync();
+        _busy = false;
+    }
+}

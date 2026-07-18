@@ -1,0 +1,42 @@
+@inherits LayoutComponentBase
+@inject ToastService Toasts
+
+<div class="shell">
+    <NavMenu Open="_navOpen" OnClose="() => _navOpen = false" />
+
+    <div class="main">
+        <header class="topbar">
+            <button class="btn btn-icon hamburger" @onclick="() => _navOpen = !_navOpen">☰</button>
+            <ModeToggle />
+            <div class="spacer"></div>
+            <ThemeToggle />
+            <AuthorizeView>
+                <Authorized>
+                    <a class="badge badge-blue" href="/profile" title="Profil saya" style="text-decoration:none">
+                        👤 @(context.User.FindFirst("FullName")?.Value ?? context.User.Identity?.Name)
+                    </a>
+                    <form method="post" action="/auth/logout" style="display:inline">
+                        <button type="submit" class="btn btn-sm">Keluar</button>
+                    </form>
+                </Authorized>
+            </AuthorizeView>
+        </header>
+
+        <main class="content">
+            @Body
+        </main>
+    </div>
+</div>
+
+<div class="toast-host">
+    @foreach (var t in Toasts.Toasts)
+    {
+        <div class="toast @(t.Success ? "ok" : "err")">@t.Message</div>
+    }
+</div>
+
+@code {
+    private bool _navOpen;
+
+    protected override void OnInitialized() => Toasts.Changed += () => InvokeAsync(StateHasChanged);
+}

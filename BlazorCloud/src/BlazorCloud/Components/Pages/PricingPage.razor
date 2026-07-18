@@ -1,0 +1,101 @@
+@page "/pricing"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = "AdminOnly")]
+@inject PricingService Pricing
+@inject CurrentUserService CurrentUser
+@inject ToastService Toasts
+
+<PageTitle>Pricing — BlazorCloud</PageTitle>
+
+<div class="card-title">
+    <h1>🏷️ Master Data Harga Layanan</h1>
+    <button class="btn btn-primary" @onclick="() => { _form = new(); _showEdit = true; }">＋ Tambah Harga</button>
+</div>
+
+<div class="table-wrap">
+    <table class="tbl">
+        <thead><tr><th>Kode</th><th>Layanan</th><th>Kategori</th><th style="text-align:right">Harga</th><th>Unit</th><th>Status</th><th style="text-align:right">Aksi</th></tr></thead>
+        <tbody>
+            @foreach (var p in _list)
+            {
+                <tr>
+                    <td><code>@p.ServiceCode</code></td>
+                    <td><b>@p.DisplayName</b></td>
+                    <td><span class="badge badge-gray">@p.Category</span></td>
+                    <td style="text-align:right"><b>@p.Currency @p.PricePerUnit.ToString("N0")</b></td>
+                    <td>per @p.Unit</td>
+                    <td>@(p.Active ? "✅ aktif" : "⏸ nonaktif")</td>
+                    <td style="text-align:right;white-space:nowrap">
+                        <button class="btn btn-sm" @onclick="() => { _form = Clone(p); _showEdit = true; }">✏️</button>
+                        <button class="btn btn-sm btn-danger" @onclick="() => _deleteTarget = p">🗑</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@if (_showEdit)
+{
+    <Modal Title="@(string.IsNullOrEmpty(_form.ServiceCode) ? "Tambah Harga" : $"Edit {_form.ServiceCode}")" OnClose="() => _showEdit = false">
+        <div class="form-row">
+            <div class="field"><label>Kode layanan</label><input class="input" @bind="_form.ServiceCode" placeholder="vm.m1.medium" /></div>
+            <div class="field"><label>Kategori</label><input class="input" @bind="_form.Category" placeholder="Compute" /></div>
+        </div>
+        <div class="field"><label>Nama tampilan</label><input class="input" @bind="_form.DisplayName" /></div>
+        <div class="form-row-3">
+            <div class="field"><label>Harga per unit</label><input class="input" type="number" @bind="_form.PricePerUnit" /></div>
+            <div class="field"><label>Unit</label><input class="input" @bind="_form.Unit" placeholder="hour / GB-month" /></div>
+            <div class="field"><label>Mata uang</label><input class="input" @bind="_form.Currency" /></div>
+        </div>
+        <div class="field"><label style="display:flex;gap:8px;align-items:center;text-transform:none"><input type="checkbox" @bind="_form.Active" /> Aktif</label></div>
+        <div style="display:flex;justify-content:flex-end;gap:10px">
+            <button class="btn" @onclick="() => _showEdit = false">Batal</button>
+            <button class="btn btn-primary" disabled="@(string.IsNullOrWhiteSpace(_form.ServiceCode))" @onclick="SaveAsync">💾 Simpan</button>
+        </div>
+    </Modal>
+}
+
+@if (_deleteTarget is not null)
+{
+    <Modal Title="Hapus harga?" OnClose="() => _deleteTarget = null">
+        <p><code>@_deleteTarget.ServiceCode</code> akan dihapus dari master data.</p>
+        <div style="display:flex;justify-content:flex-end;gap:10px">
+            <button class="btn" @onclick="() => _deleteTarget = null">Batal</button>
+            <button class="btn btn-danger" @onclick="DeleteAsync">🗑 Hapus</button>
+        </div>
+    </Modal>
+}
+
+@code {
+    private List<ServicePrice> _list = [];
+    private bool _showEdit;
+    private ServicePrice _form = new();
+    private ServicePrice? _deleteTarget;
+
+    protected override async Task OnInitializedAsync() => _list = await Pricing.ListAsync();
+
+    private static ServicePrice Clone(ServicePrice p) => new()
+    {
+        Id = p.Id, ServiceCode = p.ServiceCode, DisplayName = p.DisplayName, Category = p.Category,
+        Unit = p.Unit, PricePerUnit = p.PricePerUnit, Currency = p.Currency, Active = p.Active,
+    };
+
+    private async Task SaveAsync()
+    {
+        var me = await CurrentUser.GetAsync();
+        await Pricing.SaveAsync(_form, me.UserName);
+        Toasts.Show($"Harga {_form.ServiceCode} disimpan.");
+        _showEdit = false;
+        _list = await Pricing.ListAsync();
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (_deleteTarget is null) return;
+        var me = await CurrentUser.GetAsync();
+        await Pricing.DeleteAsync(_deleteTarget.Id, me.UserName);
+        _deleteTarget = null;
+        _list = await Pricing.ListAsync();
+    }
+}

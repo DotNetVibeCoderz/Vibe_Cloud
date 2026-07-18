@@ -1,0 +1,56 @@
+@page "/register"
+@layout Layout.EmptyLayout
+@attribute [AllowAnonymous]
+
+<PageTitle>Daftar — BlazorCloud</PageTitle>
+
+<div class="login-hero">
+    <div class="card login-card">
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
+            <span class="logo" style="width:44px;height:44px;display:grid;place-items:center;background:var(--primary);border-radius:50%;font-size:1.4rem;color:#fff">☁️</span>
+            <div>
+                <h1 style="margin:0">Buat Akun Baru</h1>
+                <div style="font-size:.82rem;color:var(--text-muted)">Mulai kelola cloud Anda di BlazorCloud</div>
+            </div>
+        </div>
+
+        @if (!string.IsNullOrEmpty(Error))
+        {
+            <div class="toast err" style="margin-bottom:12px">@Error</div>
+        }
+
+        <form method="post" action="/auth/register">
+            <div class="field">
+                <label>Nama lengkap</label>
+                <input class="input" name="fullName" placeholder="Nama Anda" required autofocus />
+            </div>
+            <div class="field">
+                <label>Email</label>
+                <input class="input" type="email" name="email" placeholder="anda@perusahaan.com" required />
+            </div>
+            <div class="field">
+                <label>Nama tenant / organisasi (opsional)</label>
+                <input class="input" name="tenant" placeholder="perusahaan-anda" />
+            </div>
+            <div class="form-row">
+                <div class="field">
+                    <label>Password</label>
+                    <input class="input" type="password" name="password" placeholder="min. 6 karakter" required />
+                </div>
+                <div class="field">
+                    <label>Konfirmasi</label>
+                    <input class="input" type="password" name="confirm" placeholder="ulangi password" required />
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;margin-top:6px">Daftar</button>
+        </form>
+
+        <div style="text-align:center;margin-top:14px;font-size:.88rem">
+            Sudah punya akun? <a href="/login">Masuk di sini</a>
+        </div>
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+}

@@ -1,0 +1,131 @@
+@page "/scripts"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@using Microsoft.EntityFrameworkCore
+@using BlazorCloud.Data
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject ScriptRunnerService Runner
+@inject OperationModeService Mode
+@inject CurrentUserService CurrentUser
+@inject ToastService Toasts
+
+<PageTitle>Scripts — BlazorCloud</PageTitle>
+
+<div class="card-title">
+    <h1>📜 Infrastructure Scripts</h1>
+    <span class="badge @(Mode.IsSimulator ? "badge-blue" : "badge-red")">@Mode.Current</span>
+</div>
+<p style="color:var(--text-muted);margin-top:-6px">
+    Template C# / Python / JavaScript siap pakai. C# dieksekusi via Roslyn dengan objek <code>Cloud</code>; Python/JS dieksekusi nyata hanya di Real mode.
+</p>
+
+<div class="grid-2" style="grid-template-columns:320px 1fr">
+    <div>
+        <div class="field"><input class="input" placeholder="🔍 filter template…" @bind="_filter" @bind:event="oninput" /></div>
+        <div style="max-height:60vh;overflow-y:auto">
+            @foreach (var t in _templates.Where(t => _filter == "" || (t.Name + t.Category).Contains(_filter, StringComparison.OrdinalIgnoreCase)))
+            {
+                <div class="chat-session-item @(t.Id == _selected?.Id ? "active" : "")" @onclick="() => Select(t)">
+                    <span>@LangIcon(t.Language) @t.Name<br /><small style="color:var(--text-muted)">@t.Category</small></span>
+                </div>
+            }
+        </div>
+    </div>
+
+    <div>
+        @if (_selected is null)
+        {
+            <div class="card empty-state"><div class="big">📜</div>Pilih template di kiri untuk mulai.</div>
+        }
+        else
+        {
+            <div class="card">
+                <div class="card-title">
+                    <h3>@LangIcon(_selected.Language) @_selected.Name</h3>
+                    <button class="btn btn-primary" disabled="@_busy" @onclick="RunAsync">@(_busy ? "⏳ Running…" : "▶ Jalankan")</button>
+                </div>
+                <p style="font-size:.83rem;color:var(--text-muted)">@_selected.Description</p>
+                <textarea class="input" style="font-family:var(--mono);min-height:220px" @bind="_code" spellcheck="false"></textarea>
+            </div>
+
+            @if (_output is not null)
+            {
+                <div class="card">
+                    <div class="card-title">
+                        <h3>Output</h3>
+                        <span class="badge @(_lastSuccess ? "badge-green" : "badge-red")">@(_lastSuccess ? "success" : "failed") · @(_lastMs)ms</span>
+                    </div>
+                    <div class="terminal" style="height:230px">@_output</div>
+                </div>
+            }
+        }
+
+        <div class="card">
+            <div class="card-title"><h3>🕘 Riwayat Eksekusi</h3></div>
+            <div class="table-wrap" style="box-shadow:none;border:none">
+                <table class="tbl">
+                    <thead><tr><th>Waktu</th><th>Script</th><th>Bahasa</th><th>Mode</th><th>Hasil</th><th>Durasi</th><th>Oleh</th></tr></thead>
+                    <tbody>
+                        @foreach (var h in _historyList)
+                        {
+                            <tr>
+                                <td>@h.RanAt.ToLocalTime().ToString("dd MMM HH:mm:ss")</td>
+                                <td>@h.Name</td>
+                                <td>@LangIcon(h.Language) @h.Language</td>
+                                <td><span class="badge @(h.Mode == OperationMode.Simulator ? "badge-blue" : "badge-red")">@h.Mode</span></td>
+                                <td>@(h.Success ? "✅" : "❌")</td>
+                                <td>@h.DurationMs ms</td>
+                                <td>@h.RanByName</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<ScriptTemplate> _templates = [];
+    private List<ScriptExecution> _historyList = [];
+    private ScriptTemplate? _selected;
+    private string _code = "", _filter = "";
+    private string? _output;
+    private bool _busy, _lastSuccess;
+    private long _lastMs;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _templates = await db.ScriptTemplates.AsNoTracking().OrderBy(t => t.Category).ThenBy(t => t.Name).ToListAsync();
+        _historyList = await Runner.HistoryAsync(15);
+        if (_templates.Count > 0) Select(_templates[0]);
+    }
+
+    private static string LangIcon(ScriptLanguage l) => l switch
+    {
+        ScriptLanguage.CSharp => "🟪", ScriptLanguage.Python => "🐍", _ => "🟨",
+    };
+
+    private void Select(ScriptTemplate t)
+    {
+        _selected = t;
+        _code = t.Code;
+        _output = null;
+    }
+
+    private async Task RunAsync()
+    {
+        if (_selected is null) return;
+        _busy = true;
+        StateHasChanged();
+        var me = await CurrentUser.GetAsync();
+        var exec = await Runner.RunAsync(_selected.Name, _selected.Language, _code, me.UserName, _selected.Id);
+        _output = exec.Output;
+        _lastSuccess = exec.Success;
+        _lastMs = exec.DurationMs;
+        _historyList = await Runner.HistoryAsync(15);
+        Toasts.Show(exec.Success ? $"Script selesai dalam {exec.DurationMs}ms" : "Script gagal — lihat output.", exec.Success);
+        _busy = false;
+    }
+}

@@ -1,0 +1,258 @@
+@page "/assistant"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@inject AssistantService AssistantSvc
+@inject IFileStorage Files
+@inject CurrentUserService CurrentUser
+@inject ToastService Toasts
+@inject IJSRuntime JS
+
+<PageTitle>Clippy Cloud — BlazorCloud</PageTitle>
+
+<div class="card-title">
+    <h1>📎☁️ Clippy Cloud</h1>
+    <span class="badge badge-purple">@_providerLabel</span>
+</div>
+
+<div class="chat-layout">
+    <div class="chat-sessions">
+        <button class="btn btn-primary" style="width:100%;justify-content:center;margin-bottom:10px" @onclick="NewSessionAsync">＋ Chat Baru</button>
+        @foreach (var s in _sessions)
+        {
+            <div class="chat-session-item @(s.Id == _current?.Id ? "active" : "")" @onclick="() => SelectAsync(s)">
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">💬 @s.Title</span>
+                <button class="btn btn-sm btn-ghost" title="Hapus sesi" @onclick:stopPropagation @onclick="() => DeleteSessionAsync(s)">🗑</button>
+            </div>
+        }
+    </div>
+
+    <div class="chat-main card" style="margin-bottom:0">
+        @if (_current is null)
+        {
+            <div class="empty-state" style="margin:auto">
+                <div class="big">📎</div>
+                Pilih sesi atau mulai <b>Chat Baru</b> untuk ngobrol dengan Clippy Cloud.
+            </div>
+        }
+        else
+        {
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+                <b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">@_current.Title</b>
+                <button class="btn btn-sm" title="Reset percakapan" @onclick="ResetAsync">♻️ Reset</button>
+            </div>
+
+            <div class="chat-thread" id="chat-thread">
+                @if (_messages.Count == 0 && !_thinking)
+                {
+                    <div style="text-align:center;padding:24px 8px">
+                        <div style="font-size:2.4rem;margin-bottom:6px">📎☁️</div>
+                        <b>Halo @(_me?.FullName.Split(' ').FirstOrDefault())! Coba salah satu ini:</b>
+                        <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:14px;max-width:640px;margin-left:auto;margin-right:auto">
+                            @foreach (var (icon, prompt) in _suggestions)
+                            {
+                                <button class="btn btn-accent btn-sm" style="text-align:left" @onclick="() => UseSuggestionAsync(prompt)">
+                                    @icon @prompt
+                                </button>
+                            }
+                        </div>
+                    </div>
+                }
+                @foreach (var m in _messages)
+                {
+                    <div class="chat-msg @(m.Role == ChatRole.User ? "user" : "assistant")">
+                        <div class="chat-avatar" style="background:@(m.Role == ChatRole.User ? "var(--primary-soft)" : "var(--accent-soft)")">
+                            @(m.Role == ChatRole.User ? "👤" : "📎")
+                        </div>
+                        <div class="chat-bubble">
+                            @foreach (var a in Attachments(m))
+                            {
+                                @if (a.IsImage)
+                                {
+                                    <img src="@a.Url" alt="@a.Name" style="max-width:220px;border-radius:8px;border:2px solid var(--border);margin-bottom:6px;display:block" />
+                                }
+                                else
+                                {
+                                    <a class="attach-chip" href="@a.Url" target="_blank">📄 @a.Name</a>
+                                }
+                            }
+                            <MarkdownView Content="@m.Content" />
+                        </div>
+                    </div>
+                }
+                @if (_thinking)
+                {
+                    <div class="chat-msg assistant">
+                        <div class="chat-avatar" style="background:var(--accent-soft)">📎</div>
+                        <div class="chat-bubble"><span class="typing-dots"><span></span><span></span><span></span></span></div>
+                    </div>
+                }
+            </div>
+
+            @if (_pendingFiles.Count > 0)
+            {
+                <div>
+                    @foreach (var f in _pendingFiles)
+                    {
+                        <span class="attach-chip">@(f.IsImage ? "🖼" : "📄") @f.Name
+                            <span style="cursor:pointer" @onclick="() => _pendingFiles.Remove(f)">✕</span>
+                        </span>
+                    }
+                </div>
+            }
+
+            <div class="chat-compose">
+                <label class="btn btn-icon" title="Lampirkan gambar/dokumen">
+                    📎
+                    <InputFile OnChange="OnFilesAsync" multiple style="display:none" />
+                </label>
+                <textarea class="input" rows="2" style="flex:1" placeholder="Tanya Clippy… (mis. 'buatkan VM ubuntu untuk staging' / 'cek masalah' / 'berapa biaya bulan ini')"
+                          @bind="_input" @bind:event="oninput" @onkeydown="OnKeyAsync" disabled="@_thinking"></textarea>
+                <button class="btn btn-primary" disabled="@(_thinking || string.IsNullOrWhiteSpace(_input))" @onclick="SendAsync">➤</button>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private List<ChatSession> _sessions = [];
+    private ChatSession? _current;
+    private List<ChatMessage> _messages = [];
+    private readonly List<ChatAttachment> _pendingFiles = [];
+    private string _input = "";
+    private bool _thinking;
+    private string _providerLabel = "";
+    private CurrentUser? _me;
+
+    private static readonly (string Icon, string Prompt)[] _suggestions =
+    [
+        ("🖥️", "Tampilkan semua VM saya beserta statusnya"),
+        ("🚀", "Buatkan VM ubuntu 4 vCPU untuk staging"),
+        ("🔍", "Cek apakah ada masalah di layanan saya"),
+        ("💰", "Berapa total biaya cloud bulan ini?"),
+        ("☸️", "Ringkas status semua cluster Kubernetes"),
+        ("📊", "Tampilkan pemakaian GPU dan rekomendasinya"),
+        ("🎫", "Buat tiket: database produksi lambat saat jam sibuk"),
+        ("💳", "Buatkan pembayaran tagihan bulan ini via Midtrans"),
+        ("🧠", "Bagaimana cara mengaktifkan autoscaling di cluster?"),
+        ("📦", "Deploy container app nginx dengan 2 replica"),
+    ];
+
+    private async Task UseSuggestionAsync(string prompt)
+    {
+        if (_thinking) return;
+        _input = prompt;
+        await SendAsync();
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _me = await CurrentUser.GetAsync();
+        _providerLabel = AssistantSvc.ProviderLabel(_me.Id, _me.FullName);
+        _sessions = await AssistantSvc.ListSessionsAsync(_me.Id);
+        if (_sessions.Count > 0)
+        {
+            await SelectAsync(_sessions[0]);
+        }
+        else
+        {
+            // start a fresh session so the example prompts are shown immediately
+            _current = await AssistantSvc.CreateSessionAsync(_me.Id);
+            _sessions = await AssistantSvc.ListSessionsAsync(_me.Id);
+        }
+    }
+
+    private static List<ChatAttachment> Attachments(ChatMessage m) =>
+        System.Text.Json.JsonSerializer.Deserialize<List<ChatAttachment>>(m.AttachmentsJson) ?? [];
+
+    private async Task NewSessionAsync()
+    {
+        _current = await AssistantSvc.CreateSessionAsync(_me!.Id);
+        _sessions = await AssistantSvc.ListSessionsAsync(_me.Id);
+        _messages = [];
+    }
+
+    private async Task SelectAsync(ChatSession s)
+    {
+        _current = s;
+        _messages = await AssistantSvc.GetMessagesAsync(s.Id);
+        await ScrollAsync();
+    }
+
+    private async Task DeleteSessionAsync(ChatSession s)
+    {
+        await AssistantSvc.DeleteSessionAsync(s.Id);
+        _sessions = await AssistantSvc.ListSessionsAsync(_me!.Id);
+        if (_current?.Id == s.Id)
+        {
+            _current = _sessions.FirstOrDefault();
+            _messages = _current is null ? [] : await AssistantSvc.GetMessagesAsync(_current.Id);
+        }
+    }
+
+    private async Task ResetAsync()
+    {
+        if (_current is null) return;
+        await AssistantSvc.ResetSessionAsync(_current.Id);
+        _messages = [];
+        Toasts.Show("Percakapan direset.");
+    }
+
+    private async Task OnFilesAsync(InputFileChangeEventArgs e)
+    {
+        foreach (var file in e.GetMultipleFiles(5))
+        {
+            if (file.Size > 8 * 1024 * 1024)
+            {
+                Toasts.Show($"{file.Name}: maksimal 8 MB.", false);
+                continue;
+            }
+            await using var stream = file.OpenReadStream(8 * 1024 * 1024);
+            var stored = await Files.SaveAsync(stream, file.Name, file.ContentType);
+            _pendingFiles.Add(new ChatAttachment(stored.Name, stored.Url, stored.ContentType));
+        }
+    }
+
+    private async Task OnKeyAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !e.ShiftKey && !string.IsNullOrWhiteSpace(_input) && !_thinking)
+            await SendAsync();
+    }
+
+    private async Task SendAsync()
+    {
+        if (_current is null || _me is null) return;
+        var text = _input.Trim();
+        var attachments = _pendingFiles.ToList();
+        _input = "";
+        _pendingFiles.Clear();
+        _thinking = true;
+
+        _messages.Add(new ChatMessage
+        {
+            SessionId = _current.Id, Role = ChatRole.User, Content = text,
+            AttachmentsJson = System.Text.Json.JsonSerializer.Serialize(attachments),
+        });
+        await ScrollAsync();
+
+        try
+        {
+            var reply = await AssistantSvc.SendAsync(_current.Id, _me.Id, _me.FullName, text, attachments);
+            _messages.Add(reply);
+            _sessions = await AssistantSvc.ListSessionsAsync(_me.Id);
+            _current = _sessions.First(s => s.Id == _current.Id);
+        }
+        catch (Exception ex)
+        {
+            Toasts.Show("Gagal mengirim: " + ex.Message, false);
+        }
+        _thinking = false;
+        await ScrollAsync();
+    }
+
+    private async Task ScrollAsync()
+    {
+        StateHasChanged();
+        await Task.Delay(50);
+        try { await JS.InvokeVoidAsync("bcloud.scrollToBottom", "chat-thread"); } catch { }
+    }
+}

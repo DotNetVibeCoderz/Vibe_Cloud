@@ -1,0 +1,217 @@
+@page "/payments"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@inject PaymentService Payments
+@inject BillingService Billing
+@inject CurrentUserService CurrentUser
+@inject ToastService Toasts
+@inject IJSRuntime JS
+
+<PageTitle>Payments — BlazorCloud</PageTitle>
+
+<div class="card-title">
+    <h1>💳 Payments</h1>
+    <button class="btn btn-primary" @onclick="OpenCreateAsync">＋ Buat Pembayaran</button>
+</div>
+
+@if (_loaded)
+{
+    <div class="stat-grid">
+        <StatCard Icon="✅" Label="Terbayar Bulan Ini" Value="@($"Rp {_paidThisMonth:N0}")" Color="success" />
+        <StatCard Icon="⏳" Label="Menunggu Pembayaran" Value="@($"Rp {_pendingTotal:N0}")" Sub="@($"{_pendingCount} invoice")" Color="warning" />
+        <StatCard Icon="🧾" Label="Tagihan Berjalan" Value="@($"Rp {_mtd:N0}")" Sub="pemakaian bulan ini (belum ditagih)" Color="primary" />
+    </div>
+
+    <div class="card" style="background:var(--surface2)">
+        <b>Payment gateway:</b>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+            @foreach (var g in _gateways)
+            {
+                <span class="badge @(g.Configured ? "badge-green" : "badge-gray")" title="@g.Label">
+                    @ProviderIcon(g.Provider) @g.Provider — @(g.Configured ? "live" : "simulasi")
+                </span>
+            }
+        </div>
+        <div style="font-size:.78rem;color:var(--text-muted);margin-top:6px">
+            Isi API key di <a href="/settings">Settings → 💳 Payment</a> untuk mengaktifkan gateway live. Tanpa key (atau dalam Simulator mode) checkout berjalan sebagai simulasi end-to-end.
+        </div>
+    </div>
+
+    <div class="table-wrap">
+        <table class="tbl">
+            <thead><tr><th>Invoice</th><th>Deskripsi</th><th>Provider</th><th style="text-align:right">Jumlah</th><th>Status</th><th>Dibuat</th><th>Dibayar</th><th style="text-align:right">Aksi</th></tr></thead>
+            <tbody>
+                @foreach (var t in _list)
+                {
+                    <tr>
+                        <td><b>@t.InvoiceNumber</b><div style="font-size:.72rem;color:var(--text-muted)">@t.OwnerName</div></td>
+                        <td>@t.Description</td>
+                        <td>@ProviderIcon(t.Provider) @t.Provider @(t.Simulated ? "🧪" : "")</td>
+                        <td style="text-align:right"><b>@t.Currency @t.Amount.ToString("N0")</b></td>
+                        <td><span class="badge @StatusClass(t.Status)">@t.Status</span></td>
+                        <td>@t.CreatedAt.ToLocalTime().ToString("dd MMM HH:mm")</td>
+                        <td>@(t.PaidAt?.ToLocalTime().ToString("dd MMM HH:mm") ?? "—")@(t.PaidVia is not null ? $" · {t.PaidVia}" : "")</td>
+                        <td style="text-align:right;white-space:nowrap">
+                            @if (t.Status == PaymentStatus.Pending)
+                            {
+                                <button class="btn btn-sm btn-accent" @onclick="() => PayAsync(t)">💳 Bayar</button>
+                                @if (!t.Simulated)
+                                {
+                                    <button class="btn btn-sm" title="Cek status di gateway" @onclick="() => RefreshAsync(t)">🔄</button>
+                                }
+                                <AuthorizeView Policy="Operators">
+                                    <button class="btn btn-sm btn-success" title="Verifikasi manual (operator)" @onclick="() => VerifyAsync(t)">✔</button>
+                                </AuthorizeView>
+                            }
+                            else if (t.Status == PaymentStatus.Paid)
+                            {
+                                <span title="Lunas">🧾</span>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        @if (_list.Count == 0)
+        {
+            <div class="empty-state"><div class="big">💳</div>Belum ada transaksi pembayaran.</div>
+        }
+    </div>
+}
+else
+{
+    <div class="skeleton" style="height:300px"></div>
+}
+
+@if (_showCreate)
+{
+    <Modal Title="Buat Pembayaran" OnClose="() => _showCreate = false">
+        <div class="field">
+            <label>Jenis</label>
+            <div class="tabs" style="margin-bottom:4px">
+                <span class="tab @(_kind == "invoice" ? "active" : "")" @onclick="SetInvoiceKind">🧾 Bayar tagihan bulan ini</span>
+                <span class="tab @(_kind == "topup" ? "active" : "")" @onclick="SetTopupKind">💰 Top-up / custom</span>
+            </div>
+        </div>
+        <div class="form-row">
+            <div class="field"><label>Jumlah (IDR)</label><input class="input" type="number" @bind="_amount" disabled="@(_kind == "invoice")" /></div>
+            <div class="field">
+                <label>Payment service</label>
+                <select class="input" @bind="_provider">
+                    @foreach (var g in _gateways)
+                    {
+                        <option value="@g.Provider">@g.Provider (@(g.Configured ? "live" : "simulasi"))</option>
+                    }
+                </select>
+            </div>
+        </div>
+        <div class="field"><label>Deskripsi</label><input class="input" @bind="_description" /></div>
+        <div style="display:flex;justify-content:flex-end;gap:10px">
+            <button class="btn" @onclick="() => _showCreate = false">Batal</button>
+            <button class="btn btn-primary" disabled="@(_busy || _amount <= 0)" @onclick="CreateAsync">
+                @(_busy ? "⏳ Membuat…" : "💳 Buat & Bayar")
+            </button>
+        </div>
+    </Modal>
+}
+
+@code {
+    private List<PaymentTransaction> _list = [];
+    private List<PaymentService.GatewayInfo> _gateways = [];
+    private bool _loaded, _showCreate, _busy;
+    private decimal _paidThisMonth, _pendingTotal, _mtd;
+    private int _pendingCount;
+    private string _kind = "invoice", _description = "";
+    private decimal _amount;
+    private PayProvider _provider = PayProvider.Midtrans;
+    private CurrentUser? _me;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _me = await CurrentUser.GetAsync();
+        _gateways = Payments.Gateways();
+        await ReloadAsync();
+        _loaded = true;
+    }
+
+    private async Task ReloadAsync()
+    {
+        _list = await Payments.ListAsync(_me!.CanOperate ? null : _me.Id);
+        var monthStart = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1);
+        _paidThisMonth = _list.Where(t => t.Status == PaymentStatus.Paid && t.PaidAt >= monthStart).Sum(t => t.Amount);
+        var pending = _list.Where(t => t.Status == PaymentStatus.Pending).ToList();
+        _pendingTotal = pending.Sum(t => t.Amount);
+        _pendingCount = pending.Count;
+        _mtd = await Billing.GetMonthToDateAsync(_me.CanOperate ? null : _me.Id);
+    }
+
+    private static string ProviderIcon(PayProvider p) => p switch
+    {
+        PayProvider.Midtrans => "🟦", PayProvider.Xendit => "🟩", PayProvider.Stripe => "🟪",
+        PayProvider.PayPal => "🅿️", _ => "🏦",
+    };
+
+    private static string StatusClass(PaymentStatus s) => s switch
+    {
+        PaymentStatus.Paid => "badge-green", PaymentStatus.Pending => "badge-yellow",
+        PaymentStatus.Refunded => "badge-purple", _ => "badge-red",
+    };
+
+    private async Task OpenCreateAsync()
+    {
+        _kind = "invoice";
+        _amount = Math.Round(_mtd, 0);
+        _description = $"Tagihan cloud {DateTime.Now:MMMM yyyy}";
+        if (Enum.TryParse<PayProvider>(_gateways.FirstOrDefault(g => g.Configured)?.Provider.ToString() ?? "Midtrans", out var p))
+            _provider = p;
+        _showCreate = true;
+        await Task.CompletedTask;
+    }
+
+    private void SetInvoiceKind()
+    {
+        _kind = "invoice";
+        _amount = Math.Round(_mtd, 0);
+        _description = $"Tagihan cloud {DateTime.Now:MMMM yyyy}";
+    }
+
+    private void SetTopupKind()
+    {
+        _kind = "topup";
+        _amount = 1_000_000;
+        _description = "Top-up saldo cloud";
+    }
+
+    private async Task CreateAsync()
+    {
+        _busy = true;
+        var (tx, message) = await Payments.CreateAsync(_me!.Id, _me.FullName, _amount, _description, _provider, _me.UserName);
+        Toasts.Show(message);
+        _showCreate = false;
+        await ReloadAsync();
+        _busy = false;
+        await OpenUrlAsync(tx);
+    }
+
+    private async Task PayAsync(PaymentTransaction t) => await OpenUrlAsync(t);
+
+    private async Task OpenUrlAsync(PaymentTransaction t)
+    {
+        if (!string.IsNullOrEmpty(t.PaymentUrl))
+            await JS.InvokeVoidAsync("open", t.PaymentUrl, t.Simulated ? "_self" : "_blank");
+    }
+
+    private async Task RefreshAsync(PaymentTransaction t)
+    {
+        var (_, message) = await Payments.RefreshStatusAsync(t.Id, _me!.UserName);
+        Toasts.Show(message);
+        await ReloadAsync();
+    }
+
+    private async Task VerifyAsync(PaymentTransaction t)
+    {
+        await Payments.MarkPaidAsync(t.Id, "verifikasi-operator", _me!.UserName);
+        Toasts.Show($"{t.InvoiceNumber} ditandai lunas.");
+        await ReloadAsync();
+    }
+}

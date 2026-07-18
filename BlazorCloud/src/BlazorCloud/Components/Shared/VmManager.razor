@@ -1,0 +1,307 @@
+@inject VmService Vms
+@inject AppGalleryService Gallery
+@inject SyntheticMetrics Metrics
+@inject CurrentUserService CurrentUser
+@inject ToastService Toasts
+
+<div class="card-title">
+    <h1>@(GpuOnly ? "🎮 GPU Virtual Machines" : "🖥️ Virtual Machines")</h1>
+    <button class="btn btn-primary" @onclick="OpenCreate">＋ Buat VM</button>
+</div>
+
+@if (GpuOnly)
+{
+    <div class="stat-grid">
+        <StatCard Icon="🎮" Label="Total GPU" Value="@_list.Sum(v => v.GpuCount).ToString()" Color="purple" />
+        <StatCard Icon="⚡" Label="GPU Aktif" Value="@_list.Where(v => v.Status == ResourceStatus.Running).Sum(v => v.GpuCount).ToString()" Color="success" />
+        <StatCard Icon="🔥" Label="Rata-rata Utilisasi" Value="@($"{_list.Where(v => v.Status == ResourceStatus.Running).Select(v => Metrics.Now(v.Name, "gpu", 20, 99)).DefaultIfEmpty(0).Average():F0}%")" Color="warning" />
+    </div>
+}
+
+<div class="table-wrap">
+    <table class="tbl">
+        <thead>
+            <tr>
+                <th>Nama</th><th>Status</th><th>Flavor</th><th>Spek</th>
+                @if (GpuOnly) { <th>GPU</th> <th>GPU Util</th> } else { <th>App</th> }
+                <th>IP</th><th>CPU</th><th>Owner</th><th style="text-align:right">Aksi</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var vm in _list)
+            {
+                <tr>
+                    <td><b>@vm.Name</b><div style="font-size:.72rem;color:var(--text-muted)">@vm.Image · @vm.Region</div></td>
+                    <td><StatusBadge Status="vm.Status" /></td>
+                    <td><code>@vm.Flavor</code></td>
+                    <td>@vm.Vcpus vCPU / @vm.RamGb GB / @vm.DiskGb GB</td>
+                    @if (GpuOnly)
+                    {
+                        <td><span class="badge badge-purple">@vm.GpuCount× @vm.GpuModel</span></td>
+                        <td>
+                            @if (vm.Status == ResourceStatus.Running)
+                            {
+                                var util = Metrics.Now(vm.Name, "gpu", 20, 99);
+                                <div class="progress-track" style="width:80px"><div class="progress-fill" style="width:@($"{util:F0}")%;background:var(--purple)"></div></div>
+                                <small>@($"{util:F0}")%</small>
+                            }
+                            else { <span style="color:var(--text-muted)">—</span> }
+                        </td>
+                    }
+                    else
+                    {
+                        <td>@(vm.AppTemplate ?? "—")</td>
+                    }
+                    <td><code>@vm.IpAddress</code></td>
+                    <td>@(vm.Status == ResourceStatus.Running ? $"{Metrics.Now(vm.Name, "cpu"):F0}%" : "—")</td>
+                    <td>@vm.OwnerName</td>
+                    <td style="text-align:right;white-space:nowrap">
+                        @if (vm.Status == ResourceStatus.Stopped)
+                        {
+                            <button class="btn btn-sm btn-success" disabled="@_busy" @onclick="@(() => ActionAsync(vm, "start"))">▶</button>
+                        }
+                        else if (vm.Status == ResourceStatus.Running)
+                        {
+                            <button class="btn btn-sm" title="Stop" disabled="@_busy" @onclick="@(() => ActionAsync(vm, "stop"))">⏸</button>
+                            <button class="btn btn-sm" title="Reboot" disabled="@_busy" @onclick="@(() => ActionAsync(vm, "reboot"))">🔄</button>
+                        }
+                        <button class="btn btn-sm" title="Edit / Resize" disabled="@_busy" @onclick="() => OpenEdit(vm)">✏️</button>
+                        <button class="btn btn-sm btn-danger" title="Hapus" disabled="@_busy" @onclick="() => AskDelete(vm)">🗑</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    @if (_list.Count == 0)
+    {
+        <div class="empty-state"><div class="big">@(GpuOnly ? "🎮" : "🖥️")</div>Belum ada VM. Klik <b>＋ Buat VM</b> untuk provisioning pertama.</div>
+    }
+</div>
+
+@if (_showCreate)
+{
+    <Modal Title="@(GpuOnly ? "Provision GPU VM" : "Provision VM Baru")" OnClose="() => _showCreate = false">
+        <div class="field"><label>Nama VM</label><input class="input" @bind="_form.Name" placeholder="web-prod-01" /></div>
+        <div class="form-row">
+            <div class="field">
+                <label>Flavor</label>
+                <select class="input" @bind="_form.Flavor">
+                    @if (!GpuOnly)
+                    {
+                        <option value="m1.small">m1.small — 1 vCPU / 2 GB</option>
+                        <option value="m1.medium">m1.medium — 2 vCPU / 4 GB</option>
+                        <option value="m1.large">m1.large — 4 vCPU / 16 GB</option>
+                        <option value="m1.xlarge">m1.xlarge — 8 vCPU / 32 GB</option>
+                    }
+                    <option value="g1.t4">g1.t4 — NVIDIA T4 16GB</option>
+                    <option value="g1.l4">g1.l4 — NVIDIA L4 24GB</option>
+                    <option value="g1.a100">g1.a100 — NVIDIA A100 80GB</option>
+                    <option value="g1.mi300">g1.mi300 — AMD MI300X</option>
+                </select>
+            </div>
+            <div class="field">
+                <label>Image</label>
+                <select class="input" @bind="_form.Image">
+                    <option>ubuntu-24.04</option>
+                    <option>ubuntu-24.04-cuda</option>
+                    <option>ubuntu-24.04-rocm</option>
+                    <option>debian-12</option>
+                    <option>rocky-9</option>
+                    <option>windows-2022</option>
+                </select>
+            </div>
+        </div>
+        <div class="form-row">
+            <div class="field"><label>Disk (GB)</label><input class="input" type="number" @bind="_form.DiskGb" /></div>
+            <div class="field">
+                <label>App Template (opsional)</label>
+                <select class="input" @bind="_form.AppTemplate">
+                    <option value="">— tanpa app —</option>
+                    @foreach (var app in _apps)
+                    {
+                        <option value="@app.Name">@app.Icon @app.Name (@app.Category)</option>
+                    }
+                </select>
+            </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px">
+            <button class="btn" @onclick="() => _showCreate = false">Batal</button>
+            <button class="btn btn-primary" disabled="@(_busy || string.IsNullOrWhiteSpace(_form.Name))" @onclick="CreateAsync">
+                @(_busy ? "⏳ Provisioning…" : "🚀 Provision")
+            </button>
+        </div>
+    </Modal>
+}
+
+@if (_editTarget is not null)
+{
+    var spec = SpecOf(_editFlavor);
+    <Modal Title="@($"Edit / Resize {_editTarget.Name}")" OnClose="() => _editTarget = null">
+        <p style="font-size:.85rem;color:var(--text-muted)">
+            Ubah flavor (vCPU/RAM) dan kapasitas disk. Kapasitas disk hanya bisa <b>ditambah</b>.
+            Resize disarankan saat VM dalam keadaan <b>stopped</b>.
+        </p>
+        <div class="field">
+            <label>Flavor</label>
+            <select class="input" @bind="_editFlavor">
+                @if (!_editTarget.IsGpu)
+                {
+                    <option value="m1.small">m1.small — 1 vCPU / 2 GB</option>
+                    <option value="m1.medium">m1.medium — 2 vCPU / 4 GB</option>
+                    <option value="m1.large">m1.large — 4 vCPU / 16 GB</option>
+                    <option value="m1.xlarge">m1.xlarge — 8 vCPU / 32 GB</option>
+                }
+                else
+                {
+                    <option value="g1.t4">g1.t4 — NVIDIA T4 (8 vCPU / 32 GB)</option>
+                    <option value="g1.l4">g1.l4 — NVIDIA L4 (8 vCPU / 32 GB)</option>
+                    <option value="g1.a100">g1.a100 — NVIDIA A100 (24 vCPU / 128 GB)</option>
+                    <option value="g1.mi300">g1.mi300 — AMD MI300X (16 vCPU / 96 GB)</option>
+                }
+            </select>
+        </div>
+        <div class="form-row">
+            <div class="field">
+                <label>RAM (dari flavor)</label>
+                <input class="input" value="@($"{spec.Ram} GB")" disabled />
+            </div>
+            <div class="field">
+                <label>Disk (GB) — min @_editTarget.DiskGb</label>
+                <input class="input" type="number" min="@_editTarget.DiskGb" @bind="_editDisk" />
+            </div>
+        </div>
+        <div style="font-size:.82rem;color:var(--text-muted)">
+            Perubahan: <b>@_editTarget.Vcpus vCPU / @_editTarget.RamGb GB / @_editTarget.DiskGb GB</b>
+            → <b>@spec.Vcpus vCPU / @spec.Ram GB / @Math.Max(_editDisk, _editTarget.DiskGb) GB</b>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:12px">
+            <button class="btn" @onclick="() => _editTarget = null">Batal</button>
+            <button class="btn btn-primary" disabled="@_busy" @onclick="SaveEditAsync">
+                @(_busy ? "⏳ Resizing…" : "💾 Terapkan Resize")
+            </button>
+        </div>
+    </Modal>
+}
+
+@if (_deleteTarget is not null)
+{
+    <Modal Title="Hapus VM?" OnClose="() => _deleteTarget = null">
+        <p>VM <b>@_deleteTarget.Name</b> beserta disk-nya akan dihapus permanen.</p>
+        <div style="display:flex;justify-content:flex-end;gap:10px">
+            <button class="btn" @onclick="() => _deleteTarget = null">Batal</button>
+            <button class="btn btn-danger" disabled="@_busy" @onclick="DeleteAsync">🗑 Hapus</button>
+        </div>
+    </Modal>
+}
+
+@code {
+    [Parameter] public bool GpuOnly { get; set; }
+
+    private List<VirtualMachine> _list = [];
+    private List<AppGalleryItem> _apps = [];
+    private bool _showCreate, _busy;
+    private VirtualMachine? _deleteTarget;
+    private VirtualMachine? _editTarget;
+    private string _editFlavor = "";
+    private int _editDisk;
+    private CreateForm _form = new();
+
+    private class CreateForm
+    {
+        public string Name { get; set; } = "";
+        public string Flavor { get; set; } = "m1.medium";
+        public string Image { get; set; } = "ubuntu-24.04";
+        public int DiskGb { get; set; } = 50;
+        public string AppTemplate { get; set; } = "";
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _apps = await Gallery.ListAsync();
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync() => _list = await Vms.ListAsync(gpuOnly: GpuOnly);
+
+    private void OpenCreate()
+    {
+        _form = new CreateForm { Flavor = GpuOnly ? "g1.t4" : "m1.medium", Image = GpuOnly ? "ubuntu-24.04-cuda" : "ubuntu-24.04" };
+        _showCreate = true;
+    }
+
+    private async Task CreateAsync()
+    {
+        _busy = true;
+        var me = await CurrentUser.GetAsync();
+        var (vcpus, ram, vendor, model, count) = SpecOf(_form.Flavor);
+        var vm = new VirtualMachine
+        {
+            Name = _form.Name.Trim(), Flavor = _form.Flavor, Image = _form.Image, DiskGb = _form.DiskGb,
+            AppTemplate = string.IsNullOrEmpty(_form.AppTemplate) ? null : _form.AppTemplate,
+            OwnerId = me.Id, OwnerName = me.FullName,
+            Vcpus = vcpus, RamGb = ram, GpuVendor = vendor, GpuModel = model, GpuCount = count,
+        };
+        var result = await Vms.CreateAsync(vm, me.UserName);
+        Toasts.Show(result.Message, result.Success);
+        if (result.Success) _showCreate = false;
+        await ReloadAsync();
+        _busy = false;
+    }
+
+    private async Task ActionAsync(VirtualMachine vm, string action)
+    {
+        _busy = true;
+        var me = await CurrentUser.GetAsync();
+        var result = await Vms.LifecycleAsync(vm.Id, action, me.UserName);
+        Toasts.Show(result.Message, result.Success);
+        await ReloadAsync();
+        _busy = false;
+    }
+
+    private static (int Vcpus, int Ram, GpuVendor Vendor, string? Model, int Count) SpecOf(string flavor) => flavor switch
+    {
+        "m1.small" => (1, 2, GpuVendor.None, null, 0),
+        "m1.medium" => (2, 4, GpuVendor.None, null, 0),
+        "m1.large" => (4, 16, GpuVendor.None, null, 0),
+        "m1.xlarge" => (8, 32, GpuVendor.None, null, 0),
+        "g1.t4" => (8, 32, GpuVendor.Nvidia, "NVIDIA T4 16GB", 1),
+        "g1.l4" => (8, 32, GpuVendor.Nvidia, "NVIDIA L4 24GB", 1),
+        "g1.a100" => (24, 128, GpuVendor.Nvidia, "NVIDIA A100 80GB", 1),
+        "g1.mi300" => (16, 96, GpuVendor.Amd, "AMD MI300X", 1),
+        _ => (2, 4, GpuVendor.None, null, 0),
+    };
+
+    private void OpenEdit(VirtualMachine vm)
+    {
+        _editTarget = vm;
+        _editFlavor = vm.Flavor;
+        _editDisk = vm.DiskGb;
+    }
+
+    private async Task SaveEditAsync()
+    {
+        if (_editTarget is null) return;
+        _busy = true;
+        var me = await CurrentUser.GetAsync();
+        var (vcpus, ram, _, _, _) = SpecOf(_editFlavor);
+        var result = await Vms.ResizeAsync(_editTarget.Id, _editFlavor, vcpus, ram, _editDisk, me.UserName);
+        Toasts.Show(result.Message, result.Success);
+        if (result.Success) _editTarget = null;
+        await ReloadAsync();
+        _busy = false;
+    }
+
+    private void AskDelete(VirtualMachine vm) => _deleteTarget = vm;
+
+    private async Task DeleteAsync()
+    {
+        if (_deleteTarget is null) return;
+        _busy = true;
+        var me = await CurrentUser.GetAsync();
+        var result = await Vms.LifecycleAsync(_deleteTarget.Id, "delete", me.UserName);
+        Toasts.Show(result.Message, result.Success);
+        _deleteTarget = null;
+        await ReloadAsync();
+        _busy = false;
+    }
+}

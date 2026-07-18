@@ -1,0 +1,16 @@
+<div class="stat-card" style="background:var(--@(Color)-soft)">
+    <div class="label">@Icon @Label</div>
+    <div class="value">@Value</div>
+    @if (!string.IsNullOrEmpty(Sub))
+    {
+        <div class="sub">@Sub</div>
+    }
+</div>
+
+@code {
+    [Parameter] public string Icon { get; set; } = "";
+    [Parameter] public string Label { get; set; } = "";
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public string? Sub { get; set; }
+    [Parameter] public string Color { get; set; } = "primary"; // primary|accent|success|danger|warning|purple|teal|pink
+}

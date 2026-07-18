@@ -1,0 +1,19 @@
+<span class="badge @Class"><span class="dot @(Pulse ? "pulse" : "")"></span>@Status</span>
+
+@code {
+    [Parameter] public ResourceStatus Status { get; set; }
+
+    private bool Pulse => Status is ResourceStatus.Provisioning or ResourceStatus.Scaling or ResourceStatus.BackingUp or ResourceStatus.Deleting;
+
+    private string Class => Status switch
+    {
+        ResourceStatus.Running => "badge-green",
+        ResourceStatus.Stopped => "badge-gray",
+        ResourceStatus.Error => "badge-red",
+        ResourceStatus.Degraded => "badge-yellow",
+        ResourceStatus.Provisioning or ResourceStatus.Scaling => "badge-blue",
+        ResourceStatus.BackingUp => "badge-purple",
+        ResourceStatus.Deleting => "badge-red",
+        _ => "badge-gray",
+    };
+}

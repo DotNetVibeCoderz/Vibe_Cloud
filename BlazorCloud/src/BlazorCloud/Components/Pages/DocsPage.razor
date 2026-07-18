@@ -1,0 +1,61 @@
+@page "/docs"
+@page "/docs/{DocName}"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@inject IWebHostEnvironment Env
+
+<PageTitle>Docs — BlazorCloud</PageTitle>
+
+<div class="grid-2" style="grid-template-columns:250px 1fr">
+    <div>
+        <h2>📚 Dokumentasi</h2>
+        @foreach (var f in _files)
+        {
+            <a class="chat-session-item @(f == _current ? "active" : "")" href="/docs/@f" style="display:flex;text-decoration:none;color:var(--text)">
+                📄 @Pretty(f)
+            </a>
+        }
+    </div>
+    <div class="card">
+        @if (_content is null)
+        {
+            <div class="empty-state"><div class="big">📚</div>Pilih dokumen di sebelah kiri.</div>
+        }
+        else
+        {
+            <MarkdownView Content="@_content" />
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public string? DocName { get; set; }
+
+    private List<string> _files = [];
+    private string? _content, _current;
+    private string? _docsDir;
+
+    protected override void OnInitialized()
+    {
+        // docs live at the repo root: walk up from the content root
+        var dir = Env.ContentRootPath;
+        for (var i = 0; i < 4 && dir is not null; i++)
+        {
+            var candidate = Path.Combine(dir, "docs");
+            if (Directory.Exists(candidate)) { _docsDir = candidate; break; }
+            dir = Path.GetDirectoryName(dir);
+        }
+        if (_docsDir is not null)
+            _files = Directory.GetFiles(_docsDir, "*.md").Select(Path.GetFileNameWithoutExtension).Where(f => f is not null).Select(f => f!).OrderBy(f => f).ToList();
+    }
+
+    protected override void OnParametersSet()
+    {
+        _current = DocName ?? _files.FirstOrDefault();
+        if (_current is null || _docsDir is null) return;
+        var path = Path.Combine(_docsDir, Path.GetFileName(_current) + ".md"); // GetFileName guards traversal
+        _content = File.Exists(path) ? File.ReadAllText(path) : $"Dokumen '{_current}' tidak ditemukan.";
+    }
+
+    private static string Pretty(string f) => f.Replace("-", " ").Replace("_", " ");
+}

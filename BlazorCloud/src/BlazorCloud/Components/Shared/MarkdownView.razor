@@ -1,0 +1,14 @@
+@using Markdig
+<div class="md">@((MarkupString)Html)</div>
+
+@code {
+    private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
+        .UseAdvancedExtensions()
+        .UseMediaLinks()
+        .UseEmojiAndSmiley()
+        .Build();
+
+    [Parameter] public string Content { get; set; } = "";
+
+    private string Html => Markdown.ToHtml(Content ?? "", Pipeline);
+}

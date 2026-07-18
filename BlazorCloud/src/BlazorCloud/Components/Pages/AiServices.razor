@@ -1,0 +1,227 @@
+@page "/ai-services"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@inject SaasAiService Ai
+@inject IFileStorage Files
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@inject ToastService Toasts
+
+<PageTitle>SaaS AI — BlazorCloud</PageTitle>
+
+<h1>🤖 SaaS & AI Services</h1>
+<p style="color:var(--text-muted);margin-top:-6px">
+    Endpoint AI siap pakai — juga tersedia via <a href="/swagger" target="_blank">REST API</a> untuk integrasi eksternal.
+</p>
+
+<div class="tabs">
+    @foreach (var tab in new[] { "💬 LLM Chat", "✍️ Completion", "🧭 Embedding", "📄 OCR & Vision", "🎙️ Speech", "🎨 Creative AI" })
+    {
+        <span class="tab @(_tab == tab ? "active" : "")" @onclick="() => _tab = tab">@tab</span>
+    }
+</div>
+
+@if (_tab == "💬 LLM Chat")
+{
+    <div class="card">
+        <div class="field"><label>Prompt</label><textarea class="input" @bind="_chatPrompt" placeholder="Jelaskan perbedaan container dan VM…"></textarea></div>
+        <button class="btn btn-primary" disabled="@_busy" @onclick="RunChatAsync">@(_busy ? "⏳" : "🚀") Kirim</button>
+        @if (_chatResult is not null)
+        {
+            <div class="card" style="margin:14px 0 0;background:var(--surface2)"><MarkdownView Content="@_chatResult" /></div>
+        }
+    </div>
+}
+else if (_tab == "✍️ Completion")
+{
+    <div class="card">
+        <div class="field"><label>Teks awal</label><textarea class="input" @bind="_completionPrompt" placeholder="Arsitektur microservice yang baik dimulai dari…"></textarea></div>
+        <button class="btn btn-primary" disabled="@_busy" @onclick="RunCompletionAsync">@(_busy ? "⏳" : "✍️") Lanjutkan Teks</button>
+        @if (_completionResult is not null)
+        {
+            <div class="card" style="margin:14px 0 0;background:var(--surface2)">@_completionResult</div>
+        }
+    </div>
+}
+else if (_tab == "🧭 Embedding")
+{
+    <div class="card">
+        <p style="font-size:.85rem;color:var(--text-muted)">Demo semantic similarity: dua teks di-embed lalu dihitung cosine similarity-nya.</p>
+        <div class="form-row">
+            <div class="field"><label>Teks A</label><textarea class="input" @bind="_embedA"></textarea></div>
+            <div class="field"><label>Teks B</label><textarea class="input" @bind="_embedB"></textarea></div>
+        </div>
+        <button class="btn btn-primary" disabled="@_busy" @onclick="RunEmbedAsync">@(_busy ? "⏳" : "🧭") Hitung Similarity</button>
+        @if (_similarity is not null)
+        {
+            <div class="stat-grid" style="margin-top:14px">
+                <StatCard Icon="🧭" Label="Cosine Similarity" Value="@($"{_similarity:F3}")"
+                          Sub="@(_similarity > 0.8 ? "sangat mirip" : _similarity > 0.5 ? "cukup mirip" : "berbeda")" Color="teal" />
+                <StatCard Icon="📐" Label="Dimensi Vektor" Value="384" Color="primary" />
+            </div>
+        }
+    </div>
+}
+else if (_tab == "📄 OCR & Vision")
+{
+    <div class="card">
+        <div class="field">
+            <label>Upload gambar / dokumen scan</label>
+            <InputFile OnChange="OnOcrFileAsync" accept="image/*" />
+        </div>
+        @if (_ocrImageUrl is not null)
+        {
+            <img src="@_ocrImageUrl" style="max-width:280px;border:2px solid var(--border);border-radius:10px;margin-bottom:10px" />
+            <div style="display:flex;gap:10px;flex-wrap:wrap">
+                <button class="btn btn-primary" disabled="@_busy" @onclick="RunOcrAsync">📄 Ekstrak Teks (OCR)</button>
+                <button class="btn btn-accent" disabled="@_busy" @onclick="RunVisionAsync">👁 Analisis Gambar</button>
+            </div>
+        }
+        @if (_ocrResult is not null)
+        {
+            <pre class="card" style="margin:14px 0 0;background:var(--surface2);white-space:pre-wrap">@_ocrResult</pre>
+        }
+    </div>
+}
+else if (_tab == "🎙️ Speech")
+{
+    <div class="grid-2">
+        <div class="card">
+            <h3>🗣 Text-to-Speech</h3>
+            <div class="field"><textarea class="input" @bind="_ttsText" placeholder="Selamat datang di BlazorCloud…"></textarea></div>
+            <button class="btn btn-primary" disabled="@_busy" @onclick="RunTtsAsync">🔊 Sintesis & Putar</button>
+        </div>
+        <div class="card">
+            <h3>👂 Speech-to-Text</h3>
+            <div class="field"><label>Upload audio</label><InputFile OnChange="OnSttFileAsync" accept="audio/*" /></div>
+            @if (_sttResult is not null)
+            {
+                <div class="card" style="background:var(--surface2)">@_sttResult</div>
+            }
+        </div>
+    </div>
+}
+else
+{
+    <div class="grid-2">
+        <div class="card">
+            <h3>🖼 Image Generation</h3>
+            <div class="field"><textarea class="input" @bind="_imagePrompt" placeholder="isometric cloud data center, pastel colors…"></textarea></div>
+            <button class="btn btn-primary" disabled="@_busy" @onclick="RunImageAsync">🎨 Generate</button>
+            @if (_imageResult is not null)
+            {
+                <img src="@_imageResult" style="width:100%;max-width:380px;border:2px solid var(--border);border-radius:12px;margin-top:12px;box-shadow:4px 4px 0 var(--shadow)" />
+            }
+        </div>
+        <div class="card">
+            <h3>🎵 Music Generation</h3>
+            <div class="field"><textarea class="input" @bind="_musicPrompt" placeholder="upbeat lo-fi for coding…"></textarea></div>
+            <button class="btn btn-primary" disabled="@_busy" @onclick="RunMusicAsync">🎼 Generate & Putar</button>
+            <p style="font-size:.78rem;color:var(--text-muted);margin-top:8px">Simulator menghasilkan melodi pentatonik prosedural dari prompt.</p>
+        </div>
+    </div>
+}
+
+@code {
+    private string _tab = "💬 LLM Chat";
+    private bool _busy;
+
+    private string _chatPrompt = "", _completionPrompt = "";
+    private string? _chatResult, _completionResult;
+    private string _embedA = "Provision VM baru untuk aplikasi web", _embedB = "Membuat server virtual untuk website";
+    private double? _similarity;
+    private string? _ocrImageUrl, _ocrResult;
+    private string _ttsText = "Selamat datang di BlazorCloud, Cloud Operating System dengan AI Copilot.";
+    private string? _sttResult;
+    private string _imagePrompt = "", _musicPrompt = "";
+    private string? _imageResult;
+
+    private async Task RunChatAsync()
+    {
+        _busy = true;
+        _chatResult = await Ai.ChatAsync(_chatPrompt);
+        _busy = false;
+    }
+
+    private async Task RunCompletionAsync()
+    {
+        _busy = true;
+        _completionResult = await Ai.CompleteAsync(_completionPrompt);
+        _busy = false;
+    }
+
+    private async Task RunEmbedAsync()
+    {
+        _busy = true;
+        var a = await Ai.EmbedAsync(_embedA);
+        var b = await Ai.EmbedAsync(_embedB);
+        _similarity = SaasAiService.CosineSimilarity(a, b);
+        _busy = false;
+    }
+
+    private async Task OnOcrFileAsync(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        await using var stream = file.OpenReadStream(8 * 1024 * 1024);
+        var stored = await Files.SaveAsync(stream, file.Name, file.ContentType);
+        _ocrImageUrl = stored.Url;
+        _ocrResult = null;
+    }
+
+    private async Task RunOcrAsync()
+    {
+        if (_ocrImageUrl is null) return;
+        _busy = true;
+        _ocrResult = await Ai.OcrAsync(Path.GetFileName(_ocrImageUrl), ToAbsolute(_ocrImageUrl));
+        _busy = false;
+    }
+
+    private async Task RunVisionAsync()
+    {
+        if (_ocrImageUrl is null) return;
+        _busy = true;
+        _ocrResult = await Ai.VisionAsync("Deskripsikan isi gambar ini secara detail.", ToAbsolute(_ocrImageUrl));
+        _busy = false;
+    }
+
+    private async Task RunTtsAsync()
+    {
+        _busy = true;
+        try
+        {
+            var wav = await Ai.TextToSpeechAsync(_ttsText);
+            await JS.InvokeVoidAsync("bcloud.playAudio", $"data:audio/wav;base64,{Convert.ToBase64String(wav)}");
+        }
+        catch (Exception ex) { Toasts.Show(ex.Message, false); }
+        _busy = false;
+    }
+
+    private async Task OnSttFileAsync(InputFileChangeEventArgs e)
+    {
+        _busy = true;
+        _sttResult = await Ai.SpeechToTextAsync(e.File.Name);
+        _busy = false;
+    }
+
+    private async Task RunImageAsync()
+    {
+        _busy = true;
+        try { _imageResult = await Ai.GenerateImageAsync(_imagePrompt); }
+        catch (Exception ex) { Toasts.Show(ex.Message, false); }
+        _busy = false;
+    }
+
+    private async Task RunMusicAsync()
+    {
+        _busy = true;
+        try
+        {
+            var audio = await Ai.GenerateMusicAsync(_musicPrompt);
+            await JS.InvokeVoidAsync("bcloud.playAudio", audio);
+        }
+        catch (Exception ex) { Toasts.Show(ex.Message, false); }
+        _busy = false;
+    }
+
+    private string ToAbsolute(string url) => url.StartsWith('/') ? new Uri(new Uri(Nav.BaseUri), url).ToString() : url;
+}

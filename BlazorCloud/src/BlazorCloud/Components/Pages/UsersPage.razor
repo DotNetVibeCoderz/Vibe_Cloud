@@ -1,0 +1,173 @@
+@page "/users"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = "AdminOnly")]
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using BlazorCloud.Data
+@inject UserManager<ApplicationUser> UserManager
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject QuotaService Quotas
+@inject AuditService Audit
+@inject CurrentUserService CurrentUser
+@inject ToastService Toasts
+
+<PageTitle>Users — BlazorCloud</PageTitle>
+
+<div class="card-title">
+    <h1>👥 Users, Roles & Quota</h1>
+    <button class="btn btn-primary" @onclick="OpenCreate">＋ Tambah User</button>
+</div>
+
+<div class="table-wrap">
+    <table class="tbl">
+        <thead><tr><th>Nama</th><th>Email</th><th>Tenant</th><th>Role</th><th>Tenant Admin</th><th>Quota VM/GPU</th><th>Budget</th><th style="text-align:right">Aksi</th></tr></thead>
+        <tbody>
+            @foreach (var row in _rows)
+            {
+                <tr>
+                    <td><b>@row.User.FullName</b></td>
+                    <td>@row.User.Email</td>
+                    <td><span class="badge badge-gray">@row.User.TenantName</span></td>
+                    <td>
+                        <span class="badge @(row.Role == "Admin" ? "badge-red" : row.Role == "Operator" ? "badge-yellow" : "badge-blue")">@row.Role</span>
+                    </td>
+                    <td>@(row.User.IsTenantAdmin ? "✅" : "—")</td>
+                    <td>@row.Quota.MaxVms / @row.Quota.MaxGpus</td>
+                    <td>Rp @row.Quota.MonthlyBudget.ToString("N0")</td>
+                    <td style="text-align:right"><button class="btn btn-sm" @onclick="() => OpenEdit(row)">✏️ Edit</button></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@if (_showCreate)
+{
+    <Modal Title="Tambah User" OnClose="() => _showCreate = false">
+        <div class="form-row">
+            <div class="field"><label>Nama lengkap</label><input class="input" @bind="_newUser.FullName" /></div>
+            <div class="field"><label>Email</label><input class="input" type="email" @bind="_newUser.Email" /></div>
+        </div>
+        <div class="form-row">
+            <div class="field"><label>Password</label><input class="input" type="password" @bind="_newPassword" /></div>
+            <div class="field"><label>Tenant</label><input class="input" @bind="_newUser.TenantName" /></div>
+        </div>
+        <div class="form-row">
+            <div class="field">
+                <label>Role</label>
+                <select class="input" @bind="_newRole"><option>User</option><option>Operator</option><option>Admin</option></select>
+            </div>
+            <div class="field"><label style="display:flex;gap:8px;align-items:center;text-transform:none"><input type="checkbox" @bind="_newUser.IsTenantAdmin" /> Tenant admin</label></div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px">
+            <button class="btn" @onclick="() => _showCreate = false">Batal</button>
+            <button class="btn btn-primary" disabled="@(string.IsNullOrWhiteSpace(_newUser.Email) || _newPassword.Length < 6)" @onclick="CreateAsync">💾 Buat</button>
+        </div>
+    </Modal>
+}
+
+@if (_editRow is not null)
+{
+    <Modal Title="@($"Edit {_editRow.User.FullName}")" OnClose="() => _editRow = null">
+        <div class="form-row">
+            <div class="field">
+                <label>Role</label>
+                <select class="input" @bind="_editRole"><option>User</option><option>Operator</option><option>Admin</option></select>
+            </div>
+            <div class="field"><label style="display:flex;gap:8px;align-items:center;text-transform:none"><input type="checkbox" @bind="_editRow.User.IsTenantAdmin" /> Tenant admin</label></div>
+        </div>
+        <h3>Quota</h3>
+        <div class="form-row-3">
+            <div class="field"><label>Max VM</label><input class="input" type="number" @bind="_editRow.Quota.MaxVms" /></div>
+            <div class="field"><label>Max vCPU</label><input class="input" type="number" @bind="_editRow.Quota.MaxVcpus" /></div>
+            <div class="field"><label>Max RAM GB</label><input class="input" type="number" @bind="_editRow.Quota.MaxRamGb" /></div>
+        </div>
+        <div class="form-row-3">
+            <div class="field"><label>Max GPU</label><input class="input" type="number" @bind="_editRow.Quota.MaxGpus" /></div>
+            <div class="field"><label>Max DB</label><input class="input" type="number" @bind="_editRow.Quota.MaxDatabases" /></div>
+            <div class="field"><label>Max Cluster</label><input class="input" type="number" @bind="_editRow.Quota.MaxClusters" /></div>
+        </div>
+        <div class="field"><label>Budget bulanan (IDR)</label><input class="input" type="number" @bind="_editRow.Quota.MonthlyBudget" /></div>
+        <div style="display:flex;justify-content:flex-end;gap:10px">
+            <button class="btn" @onclick="() => _editRow = null">Batal</button>
+            <button class="btn btn-primary" @onclick="SaveEditAsync">💾 Simpan</button>
+        </div>
+    </Modal>
+}
+
+@code {
+    private record Row(ApplicationUser User, string Role, UserQuota Quota);
+
+    private List<Row> _rows = [];
+    private bool _showCreate;
+    private ApplicationUser _newUser = new();
+    private string _newPassword = "", _newRole = "User";
+    private Row? _editRow;
+    private string _editRole = "User";
+
+    protected override async Task OnInitializedAsync() => await ReloadAsync();
+
+    private void OpenCreate()
+    {
+        _newUser = new ApplicationUser();
+        _newPassword = "";
+        _newRole = "User";
+        _showCreate = true;
+    }
+
+    private async Task ReloadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var users = await db.Users.AsNoTracking().OrderBy(u => u.TenantName).ThenBy(u => u.FullName).ToListAsync();
+        var roles = await (from ur in db.UserRoles join r in db.Roles on ur.RoleId equals r.Id select new { ur.UserId, r.Name }).ToListAsync();
+        var quotas = await db.UserQuotas.AsNoTracking().ToListAsync();
+        _rows = users.Select(u => new Row(
+            u,
+            roles.FirstOrDefault(r => r.UserId == u.Id)?.Name ?? "User",
+            quotas.FirstOrDefault(q => q.OwnerId == u.Id) ?? new UserQuota { OwnerId = u.Id })).ToList();
+    }
+
+    private async Task CreateAsync()
+    {
+        _newUser.UserName = _newUser.Email;
+        _newUser.EmailConfirmed = true;
+        var result = await UserManager.CreateAsync(_newUser, _newPassword);
+        if (!result.Succeeded)
+        {
+            Toasts.Show(string.Join("; ", result.Errors.Select(e => e.Description)), false);
+            return;
+        }
+        await UserManager.AddToRoleAsync(_newUser, _newRole);
+        await Quotas.SaveAsync(new UserQuota { OwnerId = _newUser.Id });
+        var me = await CurrentUser.GetAsync();
+        await Audit.LogAsync(me.UserName, "CreateUser", "Security", $"{_newUser.Email} role {_newRole}");
+        Toasts.Show($"User {_newUser.Email} dibuat.");
+        _showCreate = false;
+        await ReloadAsync();
+    }
+
+    private void OpenEdit(Row row)
+    {
+        _editRow = row;
+        _editRole = row.Role;
+    }
+
+    private async Task SaveEditAsync()
+    {
+        if (_editRow is null) return;
+        var user = await UserManager.FindByIdAsync(_editRow.User.Id);
+        if (user is null) return;
+        user.IsTenantAdmin = _editRow.User.IsTenantAdmin;
+        await UserManager.UpdateAsync(user);
+        var currentRoles = await UserManager.GetRolesAsync(user);
+        await UserManager.RemoveFromRolesAsync(user, currentRoles);
+        await UserManager.AddToRoleAsync(user, _editRole);
+        _editRow.Quota.OwnerId = user.Id;
+        await Quotas.SaveAsync(_editRow.Quota);
+        var me = await CurrentUser.GetAsync();
+        await Audit.LogAsync(me.UserName, "UpdateUser", "Security", $"{user.Email} role {_editRole}, quota diperbarui");
+        Toasts.Show("Perubahan disimpan.");
+        _editRow = null;
+        await ReloadAsync();
+    }
+}

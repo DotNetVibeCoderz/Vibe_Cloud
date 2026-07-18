@@ -1,0 +1,117 @@
+@page "/billing"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@inject BillingService Billing
+@inject QuotaService Quotas
+@inject CurrentUserService CurrentUser
+
+<PageTitle>Billing — BlazorCloud</PageTitle>
+
+<div class="card-title">
+    <h1>💰 Billing & Quota</h1>
+    <a class="btn btn-accent" href="/payments">💳 Bayar Tagihan</a>
+</div>
+
+@if (_loaded)
+{
+    <div class="stat-grid">
+        <StatCard Icon="💸" Label="Bulan Berjalan" Value="@($"Rp {_mtd:N0}")" Sub="@(_isGlobal ? "semua tenant" : "akun Anda")" Color="warning" />
+        <StatCard Icon="📅" Label="Rata-rata Harian" Value="@($"Rp {_dailyAvg:N0}")" Sub="30 hari terakhir" Color="primary" />
+        <StatCard Icon="🎯" Label="Budget Bulanan" Value="@($"Rp {_quota.MonthlyBudget:N0}")" Sub="@($"terpakai {_budgetPct:F0}%")" Color="@(_budgetPct > 85 ? "danger" : "success")" />
+    </div>
+
+    <div class="card">
+        <div class="card-title"><h3>📊 Tren Biaya Harian</h3></div>
+        <ChartCanvas Config="_dailyChart" />
+    </div>
+
+    <div class="card">
+        <div class="card-title"><h3>🧾 Rincian Biaya 30 Hari</h3></div>
+        <div class="table-wrap" style="box-shadow:none;border:none;margin:0">
+            <table class="tbl">
+                <thead><tr><th>Resource</th><th>Layanan</th><th>Pemakaian</th><th style="text-align:right">Biaya</th><th style="width:30%">Porsi</th></tr></thead>
+                <tbody>
+                    @{ var maxCost = _breakdown.Count > 0 ? (double)_breakdown.Max(b => b.Cost) : 1; }
+                    @foreach (var b in _breakdown)
+                    {
+                        <tr>
+                            <td><b>@b.ResourceName</b></td>
+                            <td><code>@b.ServiceCode</code></td>
+                            <td>@b.Quantity.ToString("N1") @b.Unit</td>
+                            <td style="text-align:right"><b>Rp @b.Cost.ToString("N0")</b></td>
+                            <td>
+                                <div class="progress-track"><div class="progress-fill" style="width:@(((double)b.Cost / maxCost * 100).ToString("F0"))%;background:var(--primary)"></div></div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-title"><h3>🎯 Quota Resource Anda</h3></div>
+        <div class="stat-grid">
+            <StatCard Icon="🖥️" Label="Max VMs" Value="@_quota.MaxVms.ToString()" Color="primary" />
+            <StatCard Icon="⚙️" Label="Max vCPU" Value="@_quota.MaxVcpus.ToString()" Color="teal" />
+            <StatCard Icon="🧠" Label="Max RAM" Value="@($"{_quota.MaxRamGb} GB")" Color="purple" />
+            <StatCard Icon="🎮" Label="Max GPU" Value="@_quota.MaxGpus.ToString()" Color="pink" />
+            <StatCard Icon="🗄️" Label="Max DB" Value="@_quota.MaxDatabases.ToString()" Color="accent" />
+            <StatCard Icon="☸️" Label="Max Cluster" Value="@_quota.MaxClusters.ToString()" Color="success" />
+        </div>
+    </div>
+}
+else
+{
+    <div class="skeleton" style="height:400px"></div>
+}
+
+@code {
+    private bool _loaded, _isGlobal;
+    private decimal _mtd, _dailyAvg;
+    private double _budgetPct;
+    private UserQuota _quota = new();
+    private List<BillingService.CategoryCost> _breakdown = [];
+    private object? _dailyChart;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var me = await CurrentUser.GetAsync();
+        _isGlobal = me.CanOperate;
+        var owner = _isGlobal ? null : me.Id;
+
+        _mtd = await Billing.GetMonthToDateAsync(owner);
+        _breakdown = await Billing.GetBreakdownAsync(owner, 30);
+        var daily = await Billing.GetDailySeriesAsync(owner, 30);
+        _dailyAvg = daily.Count > 0 ? Math.Round(daily.Average(d => d.Cost), 0) : 0;
+        _quota = await Quotas.GetAsync(me.Id);
+        _budgetPct = _quota.MonthlyBudget > 0 ? (double)(_mtd / _quota.MonthlyBudget * 100) : 0;
+
+        _dailyChart = new
+        {
+            type = "bar",
+            data = new
+            {
+                labels = daily.Select(d => d.Day.ToString("dd/MM")).ToArray(),
+                datasets = new object[]
+                {
+                    new
+                    {
+                        label = "Biaya (Rp)", data = daily.Select(d => (double)d.Cost).ToArray(),
+                        backgroundColor = "rgba(124,158,245,.6)", borderColor = "#1a1a1a", borderWidth = 1.5,
+                    },
+                },
+            },
+            options = new
+            {
+                responsive = true, maintainAspectRatio = false, legend = new { display = false },
+                scales = new
+                {
+                    xAxes = new object[] { new { gridLines = new { display = false }, ticks = new { maxTicksLimit = 10 } } },
+                    yAxes = new object[] { new { ticks = new { beginAtZero = true } } },
+                },
+            },
+        };
+        _loaded = true;
+    }
+}

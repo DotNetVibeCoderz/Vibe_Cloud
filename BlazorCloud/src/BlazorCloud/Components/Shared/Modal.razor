@@ -1,0 +1,16 @@
+<div class="modal-backdrop" @onclick="OnClose">
+    <div class="modal @(Large ? "modal-lg" : "")" @onclick:stopPropagation>
+        <div class="card-title">
+            <h2>@Title</h2>
+            <button class="btn btn-icon btn-ghost" @onclick="OnClose">✕</button>
+        </div>
+        @ChildContent
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public bool Large { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+}

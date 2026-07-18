@@ -1,0 +1,119 @@
+@page "/terminal"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@using Microsoft.SemanticKernel.ChatCompletion
+@inject TerminalService Terminal
+@inject KernelFactory Kernels
+@inject OperationModeService Mode
+@inject CurrentUserService CurrentUser
+@inject IJSRuntime JS
+
+<PageTitle>Console — BlazorCloud</PageTitle>
+
+<div class="card-title">
+    <h1>💻 Web Console</h1>
+    <span class="badge @(Mode.IsSimulator ? "badge-blue" : "badge-red")">@(Mode.IsSimulator ? "🧪 simulator shell" : "🔴 real shell")</span>
+</div>
+<p style="color:var(--text-muted);margin-top:-6px">
+    Linux/Windows CLI · <code>kubectl</code> · <code>docker</code> · <code>openstack</code> · <code>ssh</code> · <code>ai &lt;pertanyaan&gt;</code> — ketik <code>help</code> untuk daftar.
+</p>
+
+<div class="terminal" id="term-out">@((MarkupString)_buffer)</div>
+
+<div class="terminal-input">
+    <span style="font-family:var(--mono);align-self:center;color:var(--primary);font-weight:700">@_prompt</span>
+    <input class="input" style="flex:1" @bind="_input" @bind:event="oninput" @onkeydown="OnKeyAsync"
+           placeholder="ketik perintah… (↑/↓ untuk history)" spellcheck="false" autocomplete="off" disabled="@_busy" />
+    <button class="btn btn-primary" disabled="@_busy" @onclick="RunAsync">⏎</button>
+</div>
+
+@code {
+    private string _buffer = "";
+    private string _input = "";
+    private string _prompt = "$";
+    private bool _busy;
+    private readonly List<string> _history = [];
+    private int _historyIdx = -1;
+    private CurrentUser? _me;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _me = await CurrentUser.GetAsync();
+        _prompt = $"{_me.UserName.Split('@')[0]}@blazorcloud:~$";
+        Append($"<span class='t-cmd'>BlazorCloud Console</span> — mode {Mode.Current}. Ketik <b>help</b> untuk mulai.\n");
+    }
+
+    private void Append(string html) => _buffer += html + "\n";
+
+    private static string Esc(string s) => System.Net.WebUtility.HtmlEncode(s);
+
+    private async Task OnKeyAsync(KeyboardEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case "Enter" when !_busy:
+                await RunAsync();
+                break;
+            case "ArrowUp" when _history.Count > 0:
+                _historyIdx = _historyIdx <= 0 ? _history.Count - 1 : _historyIdx - 1;
+                _input = _history[_historyIdx];
+                break;
+            case "ArrowDown" when _history.Count > 0:
+                _historyIdx = (_historyIdx + 1) % _history.Count;
+                _input = _history[_historyIdx];
+                break;
+        }
+    }
+
+    private async Task RunAsync()
+    {
+        var cmd = _input.Trim();
+        if (cmd.Length == 0) return;
+        _input = "";
+        _history.Add(cmd);
+        _historyIdx = -1;
+
+        if (cmd is "clear" or "cls")
+        {
+            _buffer = "";
+            return;
+        }
+
+        Append($"<span class='t-cmd'>{_prompt}</span> {Esc(cmd)}");
+        _busy = true;
+        StateHasChanged();
+
+        string output;
+        if (cmd.StartsWith("ai ", StringComparison.OrdinalIgnoreCase))
+        {
+            output = await AiHelpAsync(cmd[3..]);
+        }
+        else
+        {
+            output = await Terminal.ExecuteAsync(cmd, _me!.UserName);
+        }
+        Append(output.Contains("command not found") || output.StartsWith("error") ? $"<span class='t-err'>{Esc(output)}</span>" : Esc(output));
+        _busy = false;
+        StateHasChanged();
+        await Task.Delay(30);
+        await JS.InvokeVoidAsync("bcloud.scrollToBottom", "term-out");
+    }
+
+    private async Task<string> AiHelpAsync(string question)
+    {
+        try
+        {
+            var bundle = Kernels.Create(_me!.Id, _me.FullName);
+            var history = new ChatHistory(
+                "Kamu adalah asisten CLI di web console BlazorCloud. Bantu menulis & menjelaskan command (linux, kubectl, docker, openstack). " +
+                "Jawab ringkas dalam plain text tanpa markdown berlebihan; sertakan contoh command bila relevan.");
+            history.AddUserMessage(question);
+            var result = await bundle.Chat.GetChatMessageContentsAsync(history, bundle.Settings, bundle.Kernel);
+            return "🤖 " + (result[^1].Content ?? "(kosong)");
+        }
+        catch (Exception ex)
+        {
+            return "🤖 error: " + ex.Message;
+        }
+    }
+}

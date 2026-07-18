@@ -1,0 +1,211 @@
+@page "/kubernetes/{ClusterId:guid}"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@inject KubernetesService K8s
+@inject SyntheticMetrics Metrics
+@inject CurrentUserService CurrentUser
+@inject ToastService Toasts
+
+<PageTitle>K8s Dashboard — BlazorCloud</PageTitle>
+
+@if (_cluster is null)
+{
+    <div class="skeleton" style="height:300px"></div>
+}
+else
+{
+    <div class="card-title">
+        <h1>☸️ @_cluster.Name <StatusBadge Status="_cluster.Status" /></h1>
+        <a class="btn" href="/kubernetes">← Clusters</a>
+    </div>
+    <p style="color:var(--text-muted);margin-top:-8px">
+        v@(_cluster.Version) · @_cluster.Provider · <code>@_cluster.ApiEndpoint</code>
+    </p>
+
+    <div class="tabs">
+        @foreach (var tab in new[] { "Overview", "Node Pools", "Deployments", "Pods" })
+        {
+            <span class="tab @(_tab == tab ? "active" : "")" @onclick="() => _tab = tab">@tab</span>
+        }
+    </div>
+
+    @if (_tab == "Overview")
+    {
+        <div class="stat-grid">
+            <StatCard Icon="🧱" Label="Nodes" Value="@_cluster.NodePools.Sum(p => p.CurrentNodes).ToString()" Color="primary" />
+            <StatCard Icon="🚀" Label="Deployments" Value="@_cluster.Deployments.Count.ToString()" Color="accent" />
+            <StatCard Icon="📦" Label="Pods" Value="@($"{_cluster.Pods.Count(p => p.Status == "Running")}/{_cluster.Pods.Count}")" Sub="running / total" Color="success" />
+            <StatCard Icon="⚠️" Label="Pods Bermasalah" Value="@_cluster.Pods.Count(p => p.Status != "Running").ToString()" Color="danger" />
+        </div>
+        <div class="grid-2">
+            <div class="card">
+                <div class="card-title"><h3>📈 CPU Cluster (live)</h3></div>
+                <ChartCanvas Config="_cpuChart" />
+            </div>
+            <div class="card">
+                <div class="card-title"><h3>🧠 Memory Cluster (live)</h3></div>
+                <ChartCanvas Config="_memChart" />
+            </div>
+        </div>
+    }
+    else if (_tab == "Node Pools")
+    {
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead><tr><th>Pool</th><th>VM Size</th><th>Nodes</th><th>Range</th><th>Autoscale</th><th>GPU</th><th style="text-align:right">Scale</th></tr></thead>
+                <tbody>
+                    @foreach (var p in _cluster.NodePools)
+                    {
+                        <tr>
+                            <td><b>@p.Name</b></td>
+                            <td><code>@p.VmSize</code></td>
+                            <td>@p.CurrentNodes</td>
+                            <td>@p.MinNodes – @p.MaxNodes</td>
+                            <td>@(p.AutoScale ? "✅" : "—")</td>
+                            <td>@(p.IsGpu ? "🎮" : "—")</td>
+                            <td style="text-align:right;white-space:nowrap">
+                                <button class="btn btn-sm" disabled="@(_busy || p.CurrentNodes <= p.MinNodes)" @onclick="() => ScaleAsync(p, p.CurrentNodes - 1)">−</button>
+                                <button class="btn btn-sm" disabled="@(_busy || p.CurrentNodes >= p.MaxNodes)" @onclick="() => ScaleAsync(p, p.CurrentNodes + 1)">＋</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else if (_tab == "Deployments")
+    {
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead><tr><th>Namespace</th><th>Nama</th><th>Image</th><th>Ready</th><th>Status</th></tr></thead>
+                <tbody>
+                    @foreach (var d in _cluster.Deployments)
+                    {
+                        <tr>
+                            <td><span class="badge badge-gray">@d.Namespace</span></td>
+                            <td><b>@d.Name</b></td>
+                            <td><code>@d.Image</code></td>
+                            <td>@d.ReadyReplicas/@d.Replicas</td>
+                            <td>
+                                @if (d.ReadyReplicas >= d.Replicas)
+                                {
+                                    <span class="badge badge-green">Healthy</span>
+                                }
+                                else
+                                {
+                                    <span class="badge badge-yellow">Progressing</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead><tr><th>Namespace</th><th>Pod</th><th>Node</th><th>Status</th><th>Restarts</th><th>CPU</th><th>Mem</th><th style="text-align:right">Aksi</th></tr></thead>
+                <tbody>
+                    @foreach (var p in _cluster.Pods.OrderBy(p => p.Status == "Running").ThenBy(p => p.Namespace))
+                    {
+                        <tr>
+                            <td><span class="badge badge-gray">@p.Namespace</span></td>
+                            <td><b>@p.Name</b><div style="font-size:.7rem;color:var(--text-muted)">@p.Image</div></td>
+                            <td>@p.NodeName</td>
+                            <td>
+                                <span class="badge @(p.Status == "Running" ? "badge-green" : p.Status == "Pending" ? "badge-yellow" : "badge-red")">
+                                    @p.Status
+                                </span>
+                            </td>
+                            <td>@p.RestartCount</td>
+                            <td>@p.CpuMillicores m</td>
+                            <td>@p.MemoryMb Mi</td>
+                            <td style="text-align:right;white-space:nowrap">
+                                <button class="btn btn-sm" title="Logs" @onclick="() => ShowLogs(p)">📄</button>
+                                <button class="btn btn-sm" title="Restart" disabled="@_busy" @onclick="() => RestartAsync(p)">🔄</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (_logPod is not null)
+    {
+        <Modal Title="@($"Logs — {_logPod.Namespace}/{_logPod.Name}")" Large="true" OnClose="() => _logPod = null">
+            <div class="terminal" style="height:380px">@_logs</div>
+        </Modal>
+    }
+}
+
+@code {
+    [Parameter] public Guid ClusterId { get; set; }
+
+    private KubernetesCluster? _cluster;
+    private string _tab = "Overview";
+    private bool _busy;
+    private KubePod? _logPod;
+    private string _logs = "";
+    private object? _cpuChart, _memChart;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _cluster = await K8s.GetAsync(ClusterId);
+        if (_cluster is null) return;
+        _cpuChart = LineChart($"{_cluster.Name}-cpu", "#7ddba3");
+        _memChart = LineChart($"{_cluster.Name}-mem", "#c3a6f7");
+    }
+
+    private object LineChart(string key, string color) => new
+    {
+        type = "line",
+        data = new
+        {
+            labels = Metrics.SeriesLabels(30, 3),
+            datasets = new object[]
+            {
+                new { label = "%", data = Metrics.Series(key, "x", 30, 3), borderColor = color, backgroundColor = "transparent", borderWidth = 2, pointRadius = 0, lineTension = 0.35 },
+            },
+        },
+        options = new
+        {
+            responsive = true, maintainAspectRatio = false, legend = new { display = false },
+            scales = new
+            {
+                xAxes = new object[] { new { gridLines = new { display = false }, ticks = new { maxTicksLimit = 8 } } },
+                yAxes = new object[] { new { ticks = new { beginAtZero = true, max = 100 } } },
+            },
+        },
+    };
+
+    private void ShowLogs(KubePod p)
+    {
+        _logPod = p;
+        _logs = K8s.GetPodLogs(p);
+    }
+
+    private async Task RestartAsync(KubePod p)
+    {
+        _busy = true;
+        var me = await CurrentUser.GetAsync();
+        var result = await K8s.RestartPodAsync(p.Id, me.UserName);
+        Toasts.Show(result.Message, result.Success);
+        await LoadAsync();
+        _busy = false;
+    }
+
+    private async Task ScaleAsync(NodePool p, int target)
+    {
+        _busy = true;
+        var me = await CurrentUser.GetAsync();
+        var result = await K8s.ScalePoolAsync(p.Id, target, me.UserName);
+        Toasts.Show(result.Message, result.Success);
+        await LoadAsync();
+        _busy = false;
+    }
+}

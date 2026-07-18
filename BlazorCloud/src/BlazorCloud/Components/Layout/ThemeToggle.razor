@@ -1,0 +1,25 @@
+@inject IJSRuntime JS
+
+<button class="theme-switch" title="@(_theme == "dark" ? "Beralih ke mode terang" : "Beralih ke mode gelap")"
+        @onclick="ToggleAsync" aria-label="Toggle theme">
+    <span class="knob">@(_theme == "dark" ? "🌙" : "☀️")</span>
+</button>
+
+@code {
+    private string _theme = "light";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _theme = await JS.InvokeAsync<string>("bcloud.initTheme");
+            StateHasChanged();
+        }
+    }
+
+    private async Task ToggleAsync()
+    {
+        _theme = _theme == "dark" ? "light" : "dark";
+        await JS.InvokeVoidAsync("bcloud.setTheme", _theme);
+    }
+}

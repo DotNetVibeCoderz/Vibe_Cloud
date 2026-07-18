@@ -1,0 +1,58 @@
+@page "/login"
+@layout Layout.EmptyLayout
+@attribute [AllowAnonymous]
+
+<PageTitle>Masuk — BlazorCloud</PageTitle>
+
+<div class="login-hero">
+    <div class="card login-card">
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
+            <span class="logo" style="width:44px;height:44px;display:grid;place-items:center;background:var(--primary);border-radius:50%;font-size:1.4rem;color:#fff">☁️</span>
+            <div>
+                <h1 style="margin:0">BlazorCloud</h1>
+                <div style="font-size:.8rem;color:var(--text-muted)">Cloud Operating System · AI Copilot</div>
+            </div>
+        </div>
+
+        @if (Error == "1")
+        {
+            <div class="toast err" style="margin-bottom:12px">Email atau password salah. Coba lagi.</div>
+        }
+        @if (Reset == "1")
+        {
+            <div class="toast ok" style="margin-bottom:12px">Password berhasil direset. Silakan masuk.</div>
+        }
+
+        <form method="post" action="/auth/login">
+            <div class="field">
+                <label>Email</label>
+                <input class="input" type="email" name="email" placeholder="admin@blazorcloud.io" required autofocus />
+            </div>
+            <div class="field">
+                <label>Password</label>
+                <input class="input" type="password" name="password" placeholder="••••••••" required />
+            </div>
+            <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;margin-top:6px">Masuk</button>
+        </form>
+
+        <div style="display:flex;justify-content:space-between;margin-top:14px;font-size:.88rem">
+            <a href="/forgot-password">Lupa password?</a>
+            <a href="/register">Buat akun baru</a>
+        </div>
+
+        <div class="card" style="margin:16px 0 0;background:var(--surface2);box-shadow:none;border:none;font-size:.8rem">
+            <b>Akun demo</b> (password semua: <code>P@ssw0rd!</code>)
+            <ul style="margin:6px 0 0;padding-left:18px">
+                <li><code>admin@blazorcloud.io</code> — Admin</li>
+                <li><code>operator@blazorcloud.io</code> — Operator</li>
+                <li><code>budi@acme.co.id</code> — User (tenant admin)</li>
+                <li><code>maya@datalab.ai</code> — User (GPU/AI tenant)</li>
+            </ul>
+        </div>
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+    [SupplyParameterFromQuery(Name = "reset")] public string? Reset { get; set; }
+}

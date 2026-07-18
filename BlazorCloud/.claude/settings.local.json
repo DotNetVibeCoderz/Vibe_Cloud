@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(dotnet --list-sdks; dotnet --version)",
+      "PowerShell(dotnet new sln -n BlazorCloud; dotnet new blazor -n BlazorCloud -o src\\\\BlazorCloud --interactivity Server --auth None --framework net10.0; dotnet sln add src\\\\BlazorCloud\\\\BlazorCloud.csproj)",
+      "PowerShell(cd src\\\\BlazorCloud; $pkgs = @\\('Microsoft.EntityFrameworkCore.Sqlite','Microsoft.EntityFrameworkCore.SqlServer','Npgsql.EntityFrameworkCore.PostgreSQL','Microsoft.AspNetCore.Identity.EntityFrameworkCore','Markdig','Swashbuckle.AspNetCore','SSH.NET','Microsoft.CodeAnalysis.CSharp.Scripting','Azure.Storage.Blobs','AWSSDK.S3'\\); foreach \\($p in $pkgs\\) { dotnet add package $p | Select-Object -Last 1 })",
+      "PowerShell(dotnet build *)",
+      "PowerShell(Get-ChildItem -Recurse src\\\\BlazorCloud -File | Where-Object { $_.FullName -notmatch 'obj|bin' } | Select-Object -ExpandProperty FullName | ForEach-Object { $_.Replace\\('C:\\\\Users\\\\mifma\\\\Documents\\\\CodeSandbox\\\\BlazorCloud\\\\src\\\\BlazorCloud\\\\',''\\) })",
+      "PowerShell(Set-Content *)",
+      "PowerShell(dotnet run *)",
+      "PowerShell($deadline=\\(Get-Date\\).AddSeconds\\(45\\); do { Start-Sleep -Seconds 3; try { $r = Invoke-WebRequest http://localhost:5000/login -UseBasicParsing -TimeoutSec 3; break } catch {} } while \\(\\(Get-Date\\) -lt $deadline\\); if \\($r\\) { \"login: $\\($r.StatusCode\\), length $\\($r.Content.Length\\)\" } else { \"app did not start\" })",
+      "PowerShell($conn = Get-NetTCPConnection -LocalPort 5295 -State Listen -ErrorAction SilentlyContinue; if \\($conn\\) { Stop-Process -Id $conn.OwningProcess -Force -Confirm:$false; \"stopped pid $\\($conn.OwningProcess\\)\" } else { \"not listening\" })",
+      "PowerShell($deadline=\\(Get-Date\\).AddSeconds\\(60\\); $ok=$false; do { Start-Sleep -Seconds 3; try { $r = Invoke-WebRequest http://localhost:5295/login -UseBasicParsing -TimeoutSec 3; $ok=$true; break } catch {} } while \\(\\(Get-Date\\) -lt $deadline\\); if \\($ok\\) { \"login: $\\($r.StatusCode\\)\" } else { \"did not start\" })",
+      "PowerShell($conn = Get-NetTCPConnection -LocalPort 5295 -State Listen -ErrorAction SilentlyContinue; if \\($conn\\) { Stop-Process -Id $conn.OwningProcess -Force -Confirm:$false; \"stopped\" } else { \"not running\" })",
+      "PowerShell($deadline=\\(Get-Date\\).AddSeconds\\(60\\); $ok=$false; do { Start-Sleep -Seconds 3; try { $r = Invoke-WebRequest http://localhost:5295/login -UseBasicParsing -TimeoutSec 3; $ok=$true; break } catch {} } while \\(\\(Get-Date\\) -lt $deadline\\); if \\($ok\\) { \"login: $\\($r.StatusCode\\)\" } else { \"did not start\"; Get-Content C:\\\\Users\\\\mifma\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\C--Users-mifma-Documents-CodeSandbox-BlazorCloud\\\\419801de-885c-45b6-9cce-c07a8ba392d2\\\\tasks\\\\bihlc23it.output -Tail 20 })",
+      "PowerShell($deadline=\\(Get-Date\\).AddSeconds\\(60\\); $ok=$false; do { Start-Sleep -Seconds 3; try { $r = Invoke-WebRequest http://localhost:5295/login -UseBasicParsing -TimeoutSec 3; $ok=$true; break } catch {} } while \\(\\(Get-Date\\) -lt $deadline\\); if \\($ok\\) { \"login: $\\($r.StatusCode\\)\" } else { \"did not start\"; Get-Content C:\\\\Users\\\\mifma\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\C--Users-mifma-Documents-CodeSandbox-BlazorCloud\\\\419801de-885c-45b6-9cce-c07a8ba392d2\\\\tasks\\\\byawakfso.output -Tail 20 })"
+    ]
+  }
+}

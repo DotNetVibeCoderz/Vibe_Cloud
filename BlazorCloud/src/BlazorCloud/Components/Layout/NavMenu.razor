@@ -1,0 +1,51 @@
+<nav class="sidebar @(Open ? "open" : "")" @onclick="OnClose">
+    <div class="sidebar-brand">
+        <span class="logo">☁️</span>
+        <span>Blazor<span style="color:var(--primary)">Cloud</span></span>
+    </div>
+
+    <div class="nav-section">Overview</div>
+    <NavLink class="nav-item" href="/" Match="NavLinkMatch.All"><span class="ni">📊</span> Dashboard</NavLink>
+    <NavLink class="nav-item" href="/assistant"><span class="ni">📎</span> Clippy Cloud AI</NavLink>
+
+    <div class="nav-section">Infrastruktur</div>
+    <NavLink class="nav-item" href="/vms"><span class="ni">🖥️</span> Virtual Machines</NavLink>
+    <NavLink class="nav-item" href="/gpu"><span class="ni">🎮</span> GPU VMs</NavLink>
+    <NavLink class="nav-item" href="/databases"><span class="ni">🗄️</span> Databases</NavLink>
+    <NavLink class="nav-item" href="/storage"><span class="ni">🪣</span> Storage</NavLink>
+
+    <div class="nav-section">Containers</div>
+    <NavLink class="nav-item" href="/kubernetes"><span class="ni">☸️</span> Kubernetes</NavLink>
+    <NavLink class="nav-item" href="/container-apps"><span class="ni">📦</span> Container Apps</NavLink>
+    <NavLink class="nav-item" href="/gallery"><span class="ni">🧩</span> App Gallery</NavLink>
+
+    <div class="nav-section">AI Services</div>
+    <NavLink class="nav-item" href="/ai-services"><span class="ni">🤖</span> SaaS AI</NavLink>
+
+    <div class="nav-section">Operations</div>
+    <NavLink class="nav-item" href="/terminal"><span class="ni">💻</span> Console</NavLink>
+    <NavLink class="nav-item" href="/scripts"><span class="ni">📜</span> Scripts</NavLink>
+    <NavLink class="nav-item" href="/tickets"><span class="ni">🎫</span> Tickets</NavLink>
+    <NavLink class="nav-item" href="/billing"><span class="ni">💰</span> Billing</NavLink>
+    <NavLink class="nav-item" href="/payments"><span class="ni">💳</span> Payments</NavLink>
+
+    <AuthorizeView Policy="Operators">
+        <div class="nav-section">Governance</div>
+        <NavLink class="nav-item" href="/audit"><span class="ni">🧾</span> Audit Logs</NavLink>
+        <AuthorizeView Policy="AdminOnly" Context="inner">
+            <NavLink class="nav-item" href="/pricing"><span class="ni">🏷️</span> Pricing</NavLink>
+            <NavLink class="nav-item" href="/users"><span class="ni">👥</span> Users & Roles</NavLink>
+            <NavLink class="nav-item" href="/settings"><span class="ni">⚙️</span> Settings</NavLink>
+        </AuthorizeView>
+    </AuthorizeView>
+
+    <div class="nav-section">Bantuan</div>
+    <NavLink class="nav-item" href="/docs"><span class="ni">📚</span> Docs</NavLink>
+    <a class="nav-item" href="/swagger" target="_blank"><span class="ni">🔌</span> API (Swagger)</a>
+    <div style="height:20px"></div>
+</nav>
+
+@code {
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+}

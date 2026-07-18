@@ -1,0 +1,144 @@
+@page "/container-apps"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@inject ContainerAppService Apps
+@inject CurrentUserService CurrentUser
+@inject ToastService Toasts
+
+<PageTitle>Container Apps — BlazorCloud</PageTitle>
+
+<div class="card-title">
+    <h1>📦 Container Apps</h1>
+    <button class="btn btn-primary" @onclick="() => { _form = new(); _showDeploy = true; }">＋ Deploy Custom Image</button>
+</div>
+
+<h2>Apps Berjalan</h2>
+<div class="table-wrap">
+    <table class="tbl">
+        <thead><tr><th>Nama</th><th>Image</th><th>Status</th><th>Replicas</th><th>Resources</th><th>URL</th><th style="text-align:right">Aksi</th></tr></thead>
+        <tbody>
+            @foreach (var a in _apps)
+            {
+                <tr>
+                    <td><b>@a.Name</b><div style="font-size:.72rem;color:var(--text-muted)">@a.OwnerName</div></td>
+                    <td><code>@a.Image:@a.Tag</code></td>
+                    <td><StatusBadge Status="a.Status" /></td>
+                    <td>@a.Replicas</td>
+                    <td>@a.Cpu vCPU / @a.MemoryMb MB</td>
+                    <td><a href="@a.Url" target="_blank" style="font-size:.78rem">@a.Url</a></td>
+                    <td style="text-align:right;white-space:nowrap">
+                        @if (a.Status == ResourceStatus.Stopped)
+                        {
+                            <button class="btn btn-sm btn-success" disabled="@_busy" @onclick="@(() => ActionAsync(a, "start"))">▶</button>
+                        }
+                        else
+                        {
+                            <button class="btn btn-sm" disabled="@_busy" @onclick="@(() => ActionAsync(a, "stop"))">⏸</button>
+                        }
+                        <button class="btn btn-sm btn-danger" disabled="@_busy" @onclick="@(() => ActionAsync(a, "delete"))">🗑</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    @if (_apps.Count == 0)
+    {
+        <div class="empty-state"><div class="big">📦</div>Belum ada container app. Deploy dari katalog di bawah 👇</div>
+    }
+</div>
+
+<h2>🐳 Katalog Image Populer</h2>
+<div class="field" style="max-width:340px">
+    <input class="input" placeholder="🔍 Cari image… (nginx, redis, ai)" @bind="_search" @bind:event="oninput" />
+</div>
+<div class="grid-gallery">
+    @foreach (var img in Filtered)
+    {
+        <div class="card hoverable gallery-card" style="margin-bottom:0">
+            <div style="display:flex;justify-content:space-between;align-items:start">
+                <span class="g-icon" style="background:var(--accent-soft)">@img.Icon</span>
+                @if (img.Official)
+                {
+                    <span class="badge badge-blue">official</span>
+                }
+            </div>
+            <div>
+                <b>@img.Name</b>
+                <div style="font-size:.74rem;color:var(--text-muted)">@img.Description</div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center">
+                <span style="font-size:.75rem">⭐ @(img.Stars >= 1000 ? $"{img.Stars / 1000.0:F1}k" : img.Stars.ToString()) · @img.Category</span>
+                <button class="btn btn-sm btn-accent" @onclick="() => OpenDeploy(img)">🚀 Deploy</button>
+            </div>
+        </div>
+    }
+</div>
+
+@if (_showDeploy)
+{
+    <Modal Title="Deploy Container App" OnClose="() => _showDeploy = false">
+        <div class="field"><label>Nama app</label><input class="input" @bind="_form.Name" placeholder="my-app" /></div>
+        <div class="form-row">
+            <div class="field"><label>Image</label><input class="input" @bind="_form.Image" placeholder="nginx" /></div>
+            <div class="field"><label>Tag</label><input class="input" @bind="_form.Tag" /></div>
+        </div>
+        <div class="form-row-3">
+            <div class="field"><label>Replicas</label><input class="input" type="number" @bind="_form.Replicas" /></div>
+            <div class="field"><label>vCPU</label><input class="input" type="number" step="0.25" @bind="_form.Cpu" /></div>
+            <div class="field"><label>Memory (MB)</label><input class="input" type="number" @bind="_form.MemoryMb" /></div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px">
+            <button class="btn" @onclick="() => _showDeploy = false">Batal</button>
+            <button class="btn btn-primary" disabled="@(_busy || string.IsNullOrWhiteSpace(_form.Name) || string.IsNullOrWhiteSpace(_form.Image))" @onclick="DeployAsync">
+                @(_busy ? "⏳ Deploying…" : "🚀 Deploy")
+            </button>
+        </div>
+    </Modal>
+}
+
+@code {
+    private List<ContainerApp> _apps = [];
+    private List<ContainerImage> _catalog = [];
+    private bool _showDeploy, _busy;
+    private string _search = "";
+    private ContainerApp _form = new();
+
+    private IEnumerable<ContainerImage> Filtered => string.IsNullOrWhiteSpace(_search)
+        ? _catalog
+        : _catalog.Where(i => (i.Name + i.Image + i.Category + i.Description).Contains(_search, StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnInitializedAsync()
+    {
+        _apps = await Apps.ListAsync();
+        _catalog = await Apps.CatalogAsync();
+    }
+
+    private void OpenDeploy(ContainerImage img)
+    {
+        _form = new ContainerApp { Name = img.Image.Split('/').Last().Replace('.', '-'), Image = img.Image };
+        _showDeploy = true;
+    }
+
+    private async Task DeployAsync()
+    {
+        _busy = true;
+        var me = await CurrentUser.GetAsync();
+        _form.OwnerId = me.Id;
+        _form.OwnerName = me.FullName;
+        var result = await Apps.DeployAsync(_form, me.UserName);
+        Toasts.Show(result.Message, result.Success);
+        if (result.Success) _showDeploy = false;
+        _apps = await Apps.ListAsync();
+        _busy = false;
+    }
+
+    private async Task ActionAsync(ContainerApp a, string action)
+    {
+        _busy = true;
+        var me = await CurrentUser.GetAsync();
+        var result = await Apps.ActionAsync(a.Id, action, me.UserName);
+        Toasts.Show(result.Message, result.Success);
+        _apps = await Apps.ListAsync();
+        _busy = false;
+    }
+}

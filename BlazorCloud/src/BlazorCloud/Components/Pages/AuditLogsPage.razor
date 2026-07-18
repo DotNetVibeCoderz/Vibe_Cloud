@@ -1,0 +1,69 @@
+@page "/audit"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = "Operators")]
+@using Microsoft.EntityFrameworkCore
+@using BlazorCloud.Data
+@inject IDbContextFactory<AppDbContext> DbFactory
+
+<PageTitle>Audit Logs — BlazorCloud</PageTitle>
+
+<h1>🧾 Audit Logs</h1>
+
+<div class="form-row-3" style="max-width:800px">
+    <div class="field"><input class="input" placeholder="🔍 cari user / aksi / detail…" @bind="_search" @bind:event="oninput" /></div>
+    <div class="field">
+        <select class="input" @bind="_category">
+            <option value="">Semua kategori</option>
+            @foreach (var c in _categories)
+            {
+                <option value="@c">@c</option>
+            }
+        </select>
+    </div>
+    <div class="field">
+        <select class="input" @bind="_take">
+            <option value="50">50 terakhir</option>
+            <option value="200">200 terakhir</option>
+            <option value="1000">1000 terakhir</option>
+        </select>
+    </div>
+</div>
+
+<div class="table-wrap">
+    <table class="tbl">
+        <thead><tr><th>Waktu</th><th>User</th><th>Aksi</th><th>Kategori</th><th>Detail</th><th>Mode</th><th>IP</th></tr></thead>
+        <tbody>
+            @foreach (var a in Filtered)
+            {
+                <tr>
+                    <td style="white-space:nowrap">@a.Timestamp.ToLocalTime().ToString("dd MMM HH:mm:ss")</td>
+                    <td>@a.UserName</td>
+                    <td><b>@a.Action</b></td>
+                    <td><span class="badge badge-gray">@a.Category</span></td>
+                    <td style="max-width:420px">@a.Details</td>
+                    <td><span class="badge @(a.Mode == OperationMode.Simulator ? "badge-blue" : "badge-red")">@a.Mode</span></td>
+                    <td><code>@a.IpAddress</code></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    private List<AuditLog> _logs = [];
+    private List<string> _categories = [];
+    private string _search = "", _category = "";
+    private int _take = 50;
+
+    private IEnumerable<AuditLog> Filtered => _logs
+        .Where(a => _category == "" || a.Category == _category)
+        .Where(a => _search == "" || (a.UserName + a.Action + a.Details).Contains(_search, StringComparison.OrdinalIgnoreCase))
+        .Take(_take);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _logs = await db.AuditLogs.AsNoTracking().OrderByDescending(a => a.Timestamp).Take(1000).ToListAsync();
+        _categories = _logs.Select(l => l.Category).Distinct().OrderBy(c => c).ToList();
+    }
+}

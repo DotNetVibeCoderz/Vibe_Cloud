@@ -1,0 +1,143 @@
+@page "/databases"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@inject DatabaseService Dbs
+@inject SyntheticMetrics Metrics
+@inject CurrentUserService CurrentUser
+@inject ToastService Toasts
+
+<PageTitle>Databases — BlazorCloud</PageTitle>
+
+<div class="card-title">
+    <h1>🗄️ Database as a Service</h1>
+    <button class="btn btn-primary" @onclick="() => { _form = new(); _showCreate = true; }">＋ Provision Database</button>
+</div>
+
+<div class="table-wrap">
+    <table class="tbl">
+        <thead>
+            <tr><th>Nama</th><th>Engine</th><th>Status</th><th>Ukuran</th><th>Endpoint</th><th>Backup Terakhir</th><th>Autoscale</th><th>QPS</th><th style="text-align:right">Aksi</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var d in _list)
+            {
+                <tr>
+                    <td><b>@d.Name</b><div style="font-size:.72rem;color:var(--text-muted)">@d.OwnerName · @d.Region</div></td>
+                    <td><span class="badge badge-blue">@EngineIcon(d.Engine) @d.Engine @d.Version</span></td>
+                    <td><StatusBadge Status="d.Status" /></td>
+                    <td>@d.SizeGb GB</td>
+                    <td><code style="font-size:.75rem">@d.Endpoint:@d.Port</code></td>
+                    <td>@(d.LastBackupAt?.ToLocalTime().ToString("dd MMM HH:mm") ?? "—")</td>
+                    <td>@(d.AutoScale ? "✅" : "—")</td>
+                    <td>@(d.Status == ResourceStatus.Running ? $"{Metrics.Now(d.Name, "qps", 10, 900):F0}" : "—")</td>
+                    <td style="text-align:right;white-space:nowrap">
+                        <button class="btn btn-sm" title="Backup sekarang" disabled="@_busy" @onclick="@(() => ActionAsync(d, "backup"))">💾</button>
+                        <button class="btn btn-sm" title="Scale +50%" disabled="@_busy" @onclick="@(() => ActionAsync(d, "scale"))">📈</button>
+                        @if (d.Status == ResourceStatus.Stopped)
+                        {
+                            <button class="btn btn-sm btn-success" disabled="@_busy" @onclick="@(() => ActionAsync(d, "start"))">▶</button>
+                        }
+                        else
+                        {
+                            <button class="btn btn-sm" disabled="@_busy" @onclick="@(() => ActionAsync(d, "stop"))">⏸</button>
+                        }
+                        <button class="btn btn-sm btn-danger" disabled="@_busy" @onclick="() => _deleteTarget = d">🗑</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    @if (_list.Count == 0)
+    {
+        <div class="empty-state"><div class="big">🗄️</div>Belum ada database instance.</div>
+    }
+</div>
+
+@if (_showCreate)
+{
+    <Modal Title="Provision Database" OnClose="() => _showCreate = false">
+        <div class="field"><label>Nama</label><input class="input" @bind="_form.Name" placeholder="app-main" /></div>
+        <div class="form-row">
+            <div class="field">
+                <label>Engine</label>
+                <select class="input" @bind="_form.Engine">
+                    @foreach (var e in Enum.GetValues<DbEngine>())
+                    {
+                        <option value="@e">@e</option>
+                    }
+                </select>
+            </div>
+            <div class="field"><label>Ukuran (GB)</label><input class="input" type="number" @bind="_form.SizeGb" /></div>
+        </div>
+        <div class="form-row">
+            <div class="field">
+                <label style="display:flex;gap:8px;align-items:center;text-transform:none"><input type="checkbox" @bind="_form.AutoScale" /> Autoscaling</label>
+            </div>
+            <div class="field">
+                <label style="display:flex;gap:8px;align-items:center;text-transform:none"><input type="checkbox" @bind="_form.BackupEnabled" /> Backup harian</label>
+            </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px">
+            <button class="btn" @onclick="() => _showCreate = false">Batal</button>
+            <button class="btn btn-primary" disabled="@(_busy || string.IsNullOrWhiteSpace(_form.Name))" @onclick="CreateAsync">
+                @(_busy ? "⏳ Provisioning…" : "🚀 Provision")
+            </button>
+        </div>
+    </Modal>
+}
+
+@if (_deleteTarget is not null)
+{
+    <Modal Title="Hapus database?" OnClose="() => _deleteTarget = null">
+        <p>Instance <b>@_deleteTarget.Name</b> dan semua datanya akan dihapus. Backup akan disimpan 7 hari.</p>
+        <div style="display:flex;justify-content:flex-end;gap:10px">
+            <button class="btn" @onclick="() => _deleteTarget = null">Batal</button>
+            <button class="btn btn-danger" disabled="@_busy" @onclick="DeleteAsync">🗑 Hapus</button>
+        </div>
+    </Modal>
+}
+
+@code {
+    private List<DatabaseInstance> _list = [];
+    private bool _showCreate, _busy;
+    private DatabaseInstance? _deleteTarget;
+    private DatabaseInstance _form = new();
+
+    protected override async Task OnInitializedAsync() => _list = await Dbs.ListAsync();
+
+    private static string EngineIcon(DbEngine e) => e switch
+    {
+        DbEngine.PostgreSQL => "🐘", DbEngine.MySQL => "🐬", DbEngine.MariaDB => "🦭",
+        DbEngine.SQLServer => "🪟", DbEngine.MongoDB => "🍃", DbEngine.Redis => "🧠", _ => "🗄️",
+    };
+
+    private async Task CreateAsync()
+    {
+        _busy = true;
+        var me = await CurrentUser.GetAsync();
+        _form.OwnerId = me.Id;
+        _form.OwnerName = me.FullName;
+        var result = await Dbs.CreateAsync(_form, me.UserName);
+        Toasts.Show(result.Message, result.Success);
+        if (result.Success) _showCreate = false;
+        _list = await Dbs.ListAsync();
+        _busy = false;
+    }
+
+    private async Task ActionAsync(DatabaseInstance d, string action)
+    {
+        _busy = true;
+        var me = await CurrentUser.GetAsync();
+        var result = await Dbs.ActionAsync(d.Id, action, me.UserName);
+        Toasts.Show(result.Message, result.Success);
+        _list = await Dbs.ListAsync();
+        _busy = false;
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (_deleteTarget is null) return;
+        await ActionAsync(_deleteTarget, "delete");
+        _deleteTarget = null;
+    }
+}

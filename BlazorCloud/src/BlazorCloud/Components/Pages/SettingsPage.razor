@@ -1,0 +1,242 @@
+@page "/settings"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = "AdminOnly")]
+@inject SettingsService Settings
+@inject CurrentUserService CurrentUser
+@inject AuditService Audit
+@inject ToastService Toasts
+@inject OperationModeService Mode
+
+<PageTitle>Settings — BlazorCloud</PageTitle>
+
+<h1>⚙️ Settings</h1>
+<p style="color:var(--text-muted);margin-top:-6px">
+    Semua konfigurasi disimpan ke <code>appsettings.overrides.json</code> dan langsung aktif (kecuali provider database — perlu restart).
+</p>
+
+<div class="card" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;background:@(Mode.IsSimulator ? "var(--teal-soft)" : "var(--danger-soft)")">
+    <span style="font-size:2rem">@(Mode.IsSimulator ? "🧪" : "🔴")</span>
+    <div style="flex:1;min-width:220px">
+        <b>Mode Operasi: @Mode.Current</b>
+        <div style="font-size:.83rem;color:var(--text-muted)">
+            @(Mode.IsSimulator
+                ? "Simulator — semua aksi disimulasikan dengan feedback realistis. Aman untuk eksperimen."
+                : "Real Operations — aksi dieksekusi sungguhan ke OpenStack/K8s/SaaS API & gateway pembayaran.")
+        </div>
+    </div>
+    <ModeToggle />
+</div>
+
+<div class="tabs">
+    @foreach (var tab in new[] { "🤖 AI Assistant", "🧠 SaaS AI", "🗄️ Database", "🪣 Storage", "🔭 Real Ops", "💳 Payment", "🔌 API & SSH" })
+    {
+        <span class="tab @(_tab == tab ? "active" : "")" @onclick="() => _tab = tab">@tab</span>
+    }
+</div>
+
+<div class="card">
+    @if (_tab == "🤖 AI Assistant")
+    {
+        <div class="form-row">
+            <Field K="Ai:Provider" Label="Provider aktif" Vals="_v" Options="@(new[] { "OpenAI", "Anthropic", "Gemini", "Ollama" })" />
+            <Field K="Ai:Temperature" Label="Temperature (0-2)" Vals="_v" />
+        </div>
+        <Field K="Ai:SystemPrompt" Label="System Prompt (persona Clippy Cloud)" Vals="_v" TextArea="true" />
+        <div class="form-row">
+            <Field K="Ai:MaxTokens" Label="Max tokens" Vals="_v" />
+            <Field K="Ai:Tavily:ApiKey" Label="Tavily API Key (web search)" Vals="_v" Secret="true" />
+        </div>
+        <h3>OpenAI</h3>
+        <div class="form-row-3">
+            <Field K="Ai:OpenAI:ApiKey" Label="API Key" Vals="_v" Secret="true" />
+            <Field K="Ai:OpenAI:Model" Label="Model" Vals="_v" />
+            <Field K="Ai:OpenAI:BaseUrl" Label="Base URL (opsional)" Vals="_v" />
+        </div>
+        <h3>Anthropic</h3>
+        <div class="form-row">
+            <Field K="Ai:Anthropic:ApiKey" Label="API Key" Vals="_v" Secret="true" />
+            <Field K="Ai:Anthropic:Model" Label="Model" Vals="_v" />
+        </div>
+        <h3>Gemini</h3>
+        <div class="form-row">
+            <Field K="Ai:Gemini:ApiKey" Label="API Key" Vals="_v" Secret="true" />
+            <Field K="Ai:Gemini:Model" Label="Model" Vals="_v" />
+        </div>
+        <h3>Ollama</h3>
+        <div class="form-row">
+            <Field K="Ai:Ollama:Endpoint" Label="Endpoint (http://localhost:11434)" Vals="_v" />
+            <Field K="Ai:Ollama:Model" Label="Model" Vals="_v" />
+        </div>
+    }
+    else if (_tab == "🧠 SaaS AI")
+    {
+        <div class="form-row">
+            <Field K="Ai:SaaS:BaseUrl" Label="Base URL (OpenAI-compatible)" Vals="_v" />
+            <Field K="Ai:SaaS:ApiKey" Label="API Key" Vals="_v" Secret="true" />
+        </div>
+        <div class="form-row-3">
+            <Field K="Ai:SaaS:ChatModel" Label="Chat model" Vals="_v" />
+            <Field K="Ai:SaaS:EmbeddingModel" Label="Embedding model" Vals="_v" />
+            <Field K="Ai:SaaS:ImageModel" Label="Image model" Vals="_v" />
+        </div>
+        <p style="font-size:.8rem;color:var(--text-muted)">Kosongkan API key untuk selalu memakai hasil simulasi.</p>
+    }
+    else if (_tab == "🗄️ Database")
+    {
+        <Field K="Database:Provider" Label="Provider (restart diperlukan)" Vals="_v" Options="@(new[] { "Sqlite", "SqlServer", "MySql", "PostgreSql" })" />
+        <Field K="ConnectionStrings:Sqlite" Label="Connection string — SQLite" Vals="_v" />
+        <Field K="ConnectionStrings:SqlServer" Label="Connection string — SQL Server" Vals="_v" />
+        <Field K="ConnectionStrings:MySql" Label="Connection string — MySQL" Vals="_v" />
+        <Field K="ConnectionStrings:PostgreSql" Label="Connection string — PostgreSQL" Vals="_v" />
+    }
+    else if (_tab == "🪣 Storage")
+    {
+        <Field K="Storage:Provider" Label="Provider upload/attachment" Vals="_v" Options="@(new[] { "FileSystem", "AzureBlob", "S3", "MinIO" })" />
+        <h3>Azure Blob</h3>
+        <div class="form-row">
+            <Field K="Storage:AzureBlob:ConnectionString" Label="Connection string" Vals="_v" Secret="true" />
+            <Field K="Storage:AzureBlob:Container" Label="Container" Vals="_v" />
+        </div>
+        <h3>S3 / MinIO</h3>
+        <div class="form-row-3">
+            <Field K="Storage:S3:ServiceUrl" Label="Service URL (MinIO)" Vals="_v" />
+            <Field K="Storage:S3:AccessKey" Label="Access key" Vals="_v" Secret="true" />
+            <Field K="Storage:S3:SecretKey" Label="Secret key" Vals="_v" Secret="true" />
+        </div>
+        <div class="form-row">
+            <Field K="Storage:S3:Bucket" Label="Bucket" Vals="_v" />
+            <Field K="Storage:S3:Region" Label="Region" Vals="_v" />
+        </div>
+    }
+    else if (_tab == "🔭 Real Ops")
+    {
+        <p style="font-size:.85rem;color:var(--text-muted)">Endpoint & kredensial infrastruktur nyata — dipakai saat mode <b>Real Operations</b> aktif. Endpoint yang kosong akan gagal dengan pesan jelas (tidak berpura-pura sukses).</p>
+
+        <h3>OpenStack (Keystone)</h3>
+        <div class="form-row">
+            <Field K="OpenStack:AuthUrl" Label="Keystone Auth URL (…/v3)" Vals="_v" />
+            <Field K="OpenStack:ProjectId" Label="Project ID" Vals="_v" />
+        </div>
+        <div class="form-row-3">
+            <Field K="OpenStack:Username" Label="Username" Vals="_v" />
+            <Field K="OpenStack:Password" Label="Password" Vals="_v" Secret="true" />
+            <Field K="OpenStack:DomainId" Label="Domain ID" Vals="_v" />
+        </div>
+
+        <h3>🖥️ Compute — Nova (VM)</h3>
+        <Field K="OpenStack:NovaUrl" Label="Nova URL (…/v2.1/{project})" Vals="_v" />
+
+        <h3>🗄️ Database — Trove</h3>
+        <div class="form-row">
+            <Field K="OpenStack:TroveUrl" Label="Trove URL (…/v1.0/{project})" Vals="_v" />
+            <Field K="OpenStack:Trove:FlavorRef" Label="Trove flavor ref (id)" Vals="_v" />
+        </div>
+
+        <h3>☸️ Kubernetes — Magnum (cluster) & API (pod)</h3>
+        <div class="form-row">
+            <Field K="OpenStack:MagnumUrl" Label="Magnum URL (…/v1)" Vals="_v" />
+            <Field K="OpenStack:Magnum:ClusterTemplateId" Label="Cluster template ID" Vals="_v" />
+        </div>
+        <div class="form-row">
+            <Field K="Kubernetes:ApiServer" Label="K8s API Server (https://…:6443)" Vals="_v" />
+            <Field K="Kubernetes:Token" Label="K8s Bearer Token" Vals="_v" Secret="true" />
+        </div>
+
+        <h3>📦 Container Apps — Docker Engine</h3>
+        <Field K="Docker:Host" Label="Docker Host (http://host:2375)" Vals="_v" />
+
+        <p style="font-size:.8rem;color:var(--text-muted);margin-top:8px">
+            Storage bucket memakai provider yang dipilih di tab 🪣 Storage (S3/MinIO/Azure/FileSystem).
+        </p>
+        <h3>🔒 TLS</h3>
+        <Field K="RealOps:InsecureTls" Label="Terima sertifikat self-signed (true/false)" Vals="_v" />
+    }
+    else if (_tab == "💳 Payment")
+    {
+        <div class="form-row">
+            <Field K="Payment:DefaultProvider" Label="Provider default" Vals="_v" Options="@(new[] { "Midtrans", "Xendit", "Stripe", "PayPal", "BankTransfer" })" />
+            <Field K="Payment:Currency" Label="Mata uang" Vals="_v" />
+        </div>
+        <Field K="Payment:ReturnUrl" Label="Return URL (redirect setelah bayar)" Vals="_v" />
+        <h3>🟦 Midtrans</h3>
+        <div class="form-row-3">
+            <Field K="Payment:Midtrans:ServerKey" Label="Server Key" Vals="_v" Secret="true" />
+            <Field K="Payment:Midtrans:ClientKey" Label="Client Key" Vals="_v" Secret="true" />
+            <Field K="Payment:Midtrans:IsProduction" Label="Production (true/false)" Vals="_v" />
+        </div>
+        <h3>🟩 Xendit</h3>
+        <Field K="Payment:Xendit:ApiKey" Label="API Key" Vals="_v" Secret="true" />
+        <h3>🟪 Stripe</h3>
+        <div class="form-row">
+            <Field K="Payment:Stripe:SecretKey" Label="Secret Key" Vals="_v" Secret="true" />
+            <Field K="Payment:Stripe:PublishableKey" Label="Publishable Key" Vals="_v" />
+        </div>
+        <h3>🅿️ PayPal</h3>
+        <div class="form-row-3">
+            <Field K="Payment:PayPal:ClientId" Label="Client ID" Vals="_v" Secret="true" />
+            <Field K="Payment:PayPal:Secret" Label="Secret" Vals="_v" Secret="true" />
+            <Field K="Payment:PayPal:IsSandbox" Label="Sandbox (true/false)" Vals="_v" />
+        </div>
+        <p style="font-size:.8rem;color:var(--text-muted)">
+            Webhook URL untuk didaftarkan di dashboard gateway: <code>/api/payments/webhook/midtrans</code>,
+            <code>…/xendit</code>, <code>…/stripe</code>, <code>…/paypal</code>.
+            Gateway tanpa key otomatis memakai checkout simulasi.
+        </p>
+    }
+    else
+    {
+        <div class="form-row">
+            <Field K="Api:Key" Label="API Key publik (kosong = terbuka)" Vals="_v" Secret="true" />
+            <Field K="Ssh:Password" Label="SSH password (console Real mode)" Vals="_v" Secret="true" />
+        </div>
+        <Field K="Platform:DefaultRegion" Label="Region default" Vals="_v" />
+    }
+
+    <div style="display:flex;justify-content:flex-end;margin-top:8px">
+        <button class="btn btn-primary" disabled="@_busy" @onclick="SaveAsync">💾 Simpan Perubahan</button>
+    </div>
+</div>
+
+@code {
+    private string _tab = "🤖 AI Assistant";
+    private readonly Dictionary<string, string?> _v = [];
+    private bool _busy;
+
+    private static readonly string[] AllKeys =
+    [
+        "Ai:Provider", "Ai:Temperature", "Ai:SystemPrompt", "Ai:MaxTokens", "Ai:Tavily:ApiKey",
+        "Ai:OpenAI:ApiKey", "Ai:OpenAI:Model", "Ai:OpenAI:BaseUrl",
+        "Ai:Anthropic:ApiKey", "Ai:Anthropic:Model",
+        "Ai:Gemini:ApiKey", "Ai:Gemini:Model",
+        "Ai:Ollama:Endpoint", "Ai:Ollama:Model",
+        "Ai:SaaS:BaseUrl", "Ai:SaaS:ApiKey", "Ai:SaaS:ChatModel", "Ai:SaaS:EmbeddingModel", "Ai:SaaS:ImageModel",
+        "Database:Provider", "ConnectionStrings:Sqlite", "ConnectionStrings:SqlServer", "ConnectionStrings:MySql", "ConnectionStrings:PostgreSql",
+        "Storage:Provider", "Storage:AzureBlob:ConnectionString", "Storage:AzureBlob:Container",
+        "Storage:S3:ServiceUrl", "Storage:S3:AccessKey", "Storage:S3:SecretKey", "Storage:S3:Bucket", "Storage:S3:Region",
+        "OpenStack:AuthUrl", "OpenStack:NovaUrl", "OpenStack:TroveUrl", "OpenStack:MagnumUrl",
+        "OpenStack:Username", "OpenStack:Password", "OpenStack:ProjectId", "OpenStack:DomainId",
+        "OpenStack:Trove:FlavorRef", "OpenStack:Magnum:ClusterTemplateId",
+        "Kubernetes:ApiServer", "Kubernetes:Token", "Docker:Host", "RealOps:InsecureTls",
+        "Api:Key", "Ssh:Password", "Platform:DefaultRegion",
+        "Payment:DefaultProvider", "Payment:Currency", "Payment:ReturnUrl",
+        "Payment:Midtrans:ServerKey", "Payment:Midtrans:ClientKey", "Payment:Midtrans:IsProduction",
+        "Payment:Xendit:ApiKey",
+        "Payment:Stripe:SecretKey", "Payment:Stripe:PublishableKey",
+        "Payment:PayPal:ClientId", "Payment:PayPal:Secret", "Payment:PayPal:IsSandbox",
+    ];
+
+    protected override void OnInitialized()
+    {
+        foreach (var k in AllKeys) _v[k] = Settings.Get(k);
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        await Settings.SetManyAsync(_v);
+        var me = await CurrentUser.GetAsync();
+        await Audit.LogAsync(me.UserName, "UpdateSettings", "Platform", $"Pengaturan diperbarui ({_tab})");
+        Toasts.Show("Pengaturan tersimpan & langsung aktif.");
+        _busy = false;
+    }
+}

@@ -1,0 +1,95 @@
+@inject OperationModeService Mode
+@inject SettingsService Settings
+@inject ToastService Toasts
+@inject AuditService Audit
+
+<AuthorizeView Policy="Operators">
+    <Authorized>
+        <button class="mode-pill @(Mode.IsSimulator ? "mode-sim" : "mode-real")" @onclick="() => _showModal = true"
+                title="Klik untuk mengganti mode operasi">
+            @if (Mode.IsSimulator)
+            {
+                <span>🧪 SIMULATOR</span>
+            }
+            else
+            {
+                <span class="pulse">🔴</span><span>REAL OPERATIONS</span>
+            }
+        </button>
+    </Authorized>
+    <NotAuthorized>
+        <span class="mode-pill @(Mode.IsSimulator ? "mode-sim" : "mode-real")" style="cursor:default">
+            @(Mode.IsSimulator ? "🧪 SIMULATOR" : "🔴 REAL OPERATIONS")
+        </span>
+    </NotAuthorized>
+</AuthorizeView>
+
+@if (_showModal)
+{
+    <div class="modal-backdrop" @onclick="Close">
+        <div class="modal" @onclick:stopPropagation>
+            @if (Mode.IsSimulator)
+            {
+                <h2>⚠️ Beralih ke Real Operations?</h2>
+                <p>
+                    Dalam mode <b>Real Operations</b>, semua aksi provisioning & lifecycle
+                    <b>dieksekusi sungguhan</b> ke OpenStack, Kubernetes, GPU, dan SaaS API yang dikonfigurasi.
+                    Biaya nyata dapat timbul dan resource nyata dapat dihapus.
+                </p>
+                <div class="field">
+                    <label style="display:flex;align-items:center;gap:8px;text-transform:none">
+                        <input type="checkbox" @bind="_confirm1" />
+                        Saya memahami risiko eksekusi nyata (konfirmasi 1/2)
+                    </label>
+                </div>
+                <div class="field">
+                    <label>Ketik <code>REAL</code> untuk konfirmasi ke-2</label>
+                    <input class="input" @bind="_confirmText" @bind:event="oninput" placeholder="REAL" />
+                </div>
+                <div style="display:flex;gap:10px;justify-content:flex-end">
+                    <button class="btn" @onclick="Close">Batal</button>
+                    <button class="btn btn-danger" disabled="@(!(_confirm1 && _confirmText == "REAL"))" @onclick="() => SwitchAsync(OperationMode.Real)">
+                        🔴 Aktifkan Real Operations
+                    </button>
+                </div>
+            }
+            else
+            {
+                <h2>🧪 Kembali ke Simulator?</h2>
+                <p>Semua aksi kembali disimulasikan dengan feedback realistis. Tidak ada eksekusi nyata.</p>
+                <div style="display:flex;gap:10px;justify-content:flex-end">
+                    <button class="btn" @onclick="Close">Batal</button>
+                    <button class="btn btn-success" @onclick="() => SwitchAsync(OperationMode.Simulator)">Aktifkan Simulator</button>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool _showModal;
+    private bool _confirm1;
+    private string _confirmText = "";
+
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    protected override void OnInitialized() => Mode.Changed += _ => InvokeAsync(StateHasChanged);
+
+    private void Close()
+    {
+        _showModal = false;
+        _confirm1 = false;
+        _confirmText = "";
+    }
+
+    private async Task SwitchAsync(OperationMode target)
+    {
+        await Mode.SwitchAsync(target, Settings);
+        var user = (await AuthState!).User.Identity?.Name ?? "unknown";
+        await Audit.LogAsync(user, "SwitchMode", "Platform", $"Mode operasi → {target}");
+        Toasts.Show(target == OperationMode.Real
+            ? "🔴 Real Operations aktif — semua aksi dieksekusi sungguhan!"
+            : "🧪 Simulator aktif — aksi disimulasikan.", target == OperationMode.Simulator);
+        Close();
+    }
+}

@@ -1,0 +1,223 @@
+@page "/"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@using Microsoft.EntityFrameworkCore
+@using BlazorCloud.Data
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject BillingService Billing
+@inject SyntheticMetrics Metrics
+@inject OperationModeService Mode
+@inject CurrentUserService CurrentUser
+@inject IJSRuntime JS
+
+<PageTitle>Dashboard — BlazorCloud</PageTitle>
+
+<div class="card" style="background:@(Mode.IsSimulator ? "var(--teal-soft)" : "var(--danger-soft)");display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+    <span style="font-size:1.6rem">@(Mode.IsSimulator ? "🧪" : "🔴")</span>
+    <div>
+        <b>@(Mode.IsSimulator ? "Simulator Mode aktif" : "REAL OPERATIONS aktif")</b>
+        <div style="font-size:.83rem;color:var(--text-muted)">
+            @(Mode.IsSimulator
+                ? "Semua resource & metrik adalah simulasi realistis — aman untuk eksperimen dan training."
+                : "Aksi provisioning dieksekusi sungguhan ke OpenStack/K8s/SaaS API!")
+        </div>
+    </div>
+</div>
+
+<h1>Dashboard</h1>
+
+@if (_loaded)
+{
+    <div class="stat-grid">
+        <StatCard Icon="🖥️" Label="Virtual Machines" Value="@($"{_vmRunning}/{_vmTotal}")" Sub="running / total" Color="primary" />
+        <StatCard Icon="🎮" Label="GPU Terpakai" Value="@_gpuCount.ToString()" Sub="@_gpuModels" Color="purple" />
+        <StatCard Icon="🗄️" Label="Databases" Value="@_dbCount.ToString()" Sub="managed instances" Color="teal" />
+        <StatCard Icon="☸️" Label="K8s Clusters" Value="@_clusterCount.ToString()" Sub="@($"{_nodeCount} nodes")" Color="accent" />
+        <StatCard Icon="🪣" Label="Storage" Value="@($"{_storageUsed:F0} GB")" Sub="@($"dari {_storageQuota:N0} GB quota")" Color="pink" />
+        <StatCard Icon="💰" Label="Biaya Bulan Ini" Value="@($"Rp {_monthCost / 1_000_000:F1}jt")" Sub="month-to-date" Color="warning" />
+        <StatCard Icon="🎫" Label="Tiket Terbuka" Value="@_openTickets.ToString()" Sub="butuh tindak lanjut" Color="danger" />
+    </div>
+
+    <div class="grid-2">
+        <div class="card">
+            <div class="card-title"><h3>💸 Biaya Harian (30 hari)</h3></div>
+            <ChartCanvas Config="_costChart" />
+        </div>
+        <div class="card">
+            <div class="card-title"><h3>🧩 Komposisi Biaya per Layanan</h3></div>
+            <ChartCanvas Config="_categoryChart" />
+        </div>
+    </div>
+
+    <div class="grid-2">
+        <div class="card">
+            <div class="card-title"><h3>📈 Utilisasi Compute (live)</h3><span class="badge badge-green"><span class="dot pulse"></span>synthetic</span></div>
+            <ChartCanvas Config="_cpuChart" />
+        </div>
+        <div class="card">
+            <div class="card-title"><h3>🌐 Topologi Infrastruktur</h3><span class="badge badge-blue">D3</span></div>
+            <div id="topology" style="width:100%;height:300px"></div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-title"><h3>⚡ Event Terbaru</h3><a class="btn btn-sm" href="/audit">Audit lengkap →</a></div>
+        @foreach (var e in _events)
+        {
+            <div class="event-row">
+                <time>@e.Timestamp.ToLocalTime().ToString("dd MMM HH:mm")</time>
+                <span class="badge @(e.Severity == "critical" ? "badge-red" : e.Severity == "warning" ? "badge-yellow" : "badge-gray")">@e.EventType</span>
+                <span><b>@e.ResourceType/@e.ResourceName</b> — @e.Message</span>
+            </div>
+        }
+    </div>
+}
+else
+{
+    <div class="stat-grid">
+        @for (var i = 0; i < 6; i++)
+        {
+            <div class="skeleton" style="height:90px"></div>
+        }
+    </div>
+}
+
+@code {
+    private bool _loaded;
+    private int _vmTotal, _vmRunning, _gpuCount, _dbCount, _clusterCount, _nodeCount, _openTickets;
+    private string _gpuModels = "";
+    private double _storageUsed, _storageQuota;
+    private decimal _monthCost;
+    private List<ResourceEvent> _events = [];
+    private object? _costChart, _categoryChart, _cpuChart;
+    private object? _topology;
+    private bool _topologyRendered;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var me = await CurrentUser.GetAsync();
+        var owner = me.CanOperate ? null : me.Id;
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var vms = await db.VirtualMachines.AsNoTracking().ToListAsync();
+        if (owner is not null) vms = vms.Where(v => v.OwnerId == owner).ToList();
+        _vmTotal = vms.Count;
+        _vmRunning = vms.Count(v => v.Status == ResourceStatus.Running);
+        _gpuCount = vms.Sum(v => v.GpuCount);
+        _gpuModels = string.Join(", ", vms.Where(v => v.IsGpu && v.GpuModel != null)
+            .Select(v => v.GpuModel!.Split(' ').Skip(1).FirstOrDefault() ?? v.GpuModel!).Distinct().Take(3));
+        _dbCount = await db.DatabaseInstances.CountAsync(d => owner == null || d.OwnerId == owner);
+        _clusterCount = await db.KubernetesClusters.CountAsync(c => owner == null || c.OwnerId == owner);
+        _nodeCount = await db.NodePools.SumAsync(p => p.CurrentNodes);
+        var buckets = await db.StorageBuckets.AsNoTracking().Where(b => owner == null || b.OwnerId == owner).ToListAsync();
+        _storageUsed = buckets.Sum(b => b.UsedGb);
+        _storageQuota = buckets.Sum(b => b.QuotaGb);
+        _openTickets = await db.Tickets.CountAsync(t => (owner == null || t.CreatedById == owner) && t.Status != TicketStatus.Resolved && t.Status != TicketStatus.Closed);
+        _events = await db.ResourceEvents.AsNoTracking().OrderByDescending(e => e.Timestamp).Take(8).ToListAsync();
+
+        _monthCost = await Billing.GetMonthToDateAsync(owner);
+        var daily = await Billing.GetDailySeriesAsync(owner, 30);
+        var breakdown = await Billing.GetBreakdownAsync(owner, 30);
+
+        _costChart = new
+        {
+            type = "line",
+            data = new
+            {
+                labels = daily.Select(d => d.Day.ToString("dd/MM")).ToArray(),
+                datasets = new object[]
+                {
+                    new
+                    {
+                        label = "Biaya (Rp)",
+                        data = daily.Select(d => (double)d.Cost).ToArray(),
+                        borderColor = "#7c9ef5", backgroundColor = "rgba(124,158,245,.25)",
+                        borderWidth = 2, pointRadius = 0, fill = true, lineTension = 0.35,
+                    },
+                },
+            },
+            options = ChartOpts(legend: false),
+        };
+
+        var cats = breakdown.GroupBy(b => b.ServiceCode.Split('.')[0])
+            .Select(g => (Name: g.Key, Cost: g.Sum(x => (double)x.Cost))).OrderByDescending(x => x.Cost).ToList();
+        _categoryChart = new
+        {
+            type = "doughnut",
+            data = new
+            {
+                labels = cats.Select(c => c.Name).ToArray(),
+                datasets = new object[]
+                {
+                    new
+                    {
+                        data = cats.Select(c => c.Cost).ToArray(),
+                        backgroundColor = new[] { "#7c9ef5", "#ffd166", "#7ddba3", "#c3a6f7", "#f58a8a", "#79d6d0", "#f7a6cb" },
+                        borderColor = "#1a1a1a", borderWidth = 2,
+                    },
+                },
+            },
+            options = new { responsive = true, maintainAspectRatio = false, legend = new { position = "right" }, cutoutPercentage = 62 },
+        };
+
+        _cpuChart = new
+        {
+            type = "line",
+            data = new
+            {
+                labels = Metrics.SeriesLabels(30, 4),
+                datasets = new object[]
+                {
+                    new { label = "CPU %", data = Metrics.Series("fleet", "cpu", 30, 4), borderColor = "#7ddba3", backgroundColor = "rgba(125,219,163,.18)", borderWidth = 2, pointRadius = 0, fill = true, lineTension = 0.35 },
+                    new { label = "RAM %", data = Metrics.Series("fleet", "mem", 30, 4), borderColor = "#c3a6f7", backgroundColor = "rgba(195,166,247,.14)", borderWidth = 2, pointRadius = 0, fill = true, lineTension = 0.35 },
+                    new { label = "GPU %", data = Metrics.Series("fleet", "gpu", 30, 4, 20, 99), borderColor = "#ffb562", backgroundColor = "rgba(255,181,98,.12)", borderWidth = 2, pointRadius = 0, fill = true, lineTension = 0.35 },
+                },
+            },
+            options = ChartOpts(legend: true, maxY: 100),
+        };
+
+        // D3 topology data
+        var clusters = await db.KubernetesClusters.AsNoTracking().ToListAsync();
+        var nodes = new List<object> { new { id = "cloud", label = "BlazorCloud", icon = "☁️", type = "cloud", status = "" } };
+        var links = new List<object>();
+        foreach (var c in clusters)
+        {
+            nodes.Add(new { id = c.Id.ToString(), label = c.Name, icon = "☸️", type = "cluster", status = c.Status.ToString() });
+            links.Add(new { source = "cloud", target = c.Id.ToString() });
+        }
+        foreach (var v in vms.Take(8))
+        {
+            nodes.Add(new { id = v.Id.ToString(), label = v.Name, icon = v.IsGpu ? "🎮" : "🖥️", type = v.IsGpu ? "gpu" : "vm", status = v.Status.ToString() });
+            links.Add(new { source = "cloud", target = v.Id.ToString() });
+        }
+        foreach (var d in await db.DatabaseInstances.AsNoTracking().Take(5).ToListAsync())
+        {
+            nodes.Add(new { id = d.Id.ToString(), label = d.Name, icon = "🗄️", type = "db", status = d.Status.ToString() });
+            links.Add(new { source = "cloud", target = d.Id.ToString() });
+        }
+        _topology = new { nodes, links };
+
+        _loaded = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_loaded && !_topologyRendered && _topology is not null)
+        {
+            _topologyRendered = true;
+            await JS.InvokeVoidAsync("bcloud.renderTopology", "topology", _topology);
+        }
+    }
+
+    private static object ChartOpts(bool legend, int? maxY = null) => new
+    {
+        responsive = true,
+        maintainAspectRatio = false,
+        legend = new { display = legend, position = "top" },
+        scales = new
+        {
+            xAxes = new object[] { new { gridLines = new { display = false }, ticks = new { maxTicksLimit = 8 } } },
+            yAxes = new object[] { new { gridLines = new { borderDash = new[] { 4, 4 } }, ticks = maxY is null ? new { beginAtZero = true } : (object)new { beginAtZero = true, max = maxY.Value } } },
+        },
+    };
+}

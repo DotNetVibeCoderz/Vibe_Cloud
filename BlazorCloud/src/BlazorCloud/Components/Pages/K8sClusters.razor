@@ -1,0 +1,151 @@
+@page "/kubernetes"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@inject KubernetesService K8s
+@inject CurrentUserService CurrentUser
+@inject ToastService Toasts
+
+<PageTitle>Kubernetes — BlazorCloud</PageTitle>
+
+<div class="card-title">
+    <h1>☸️ Kubernetes Clusters</h1>
+    <button class="btn btn-primary" @onclick="() => { _form = new(); _pools = [new()]; _showCreate = true; }">＋ Provision Cluster</button>
+</div>
+
+<div class="grid-gallery">
+    @foreach (var c in _list)
+    {
+        <div class="card hoverable gallery-card" style="margin-bottom:0">
+            <div style="display:flex;justify-content:space-between;align-items:start">
+                <span class="g-icon" style="background:var(--primary-soft)">☸️</span>
+                <StatusBadge Status="c.Status" />
+            </div>
+            <div>
+                <b>@c.Name</b>
+                <div style="font-size:.75rem;color:var(--text-muted)">v@(c.Version) · @c.Provider · @c.Region</div>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:5px">
+                @foreach (var p in c.NodePools)
+                {
+                    <span class="badge @(p.IsGpu ? "badge-purple" : "badge-gray")">@p.Name: @p.CurrentNodes node@(p.IsGpu ? " 🎮" : "")</span>
+                }
+            </div>
+            <code style="font-size:.7rem;word-break:break-all">@c.ApiEndpoint</code>
+            <div style="display:flex;gap:8px;justify-content:flex-end">
+                <a class="btn btn-sm btn-accent" href="/kubernetes/@c.Id">📊 Dashboard</a>
+                <button class="btn btn-sm btn-danger" @onclick="() => _deleteTarget = c">🗑</button>
+            </div>
+        </div>
+    }
+</div>
+
+@if (_list.Count == 0)
+{
+    <div class="empty-state"><div class="big">☸️</div>Belum ada cluster Kubernetes.</div>
+}
+
+@if (_showCreate)
+{
+    <Modal Title="Provision Kubernetes Cluster" Large="true" OnClose="() => _showCreate = false">
+        <div class="form-row">
+            <div class="field"><label>Nama cluster</label><input class="input" @bind="_form.Name" placeholder="prod-cluster" /></div>
+            <div class="field">
+                <label>Versi</label>
+                <select class="input" @bind="_form.Version"><option>1.31</option><option>1.30</option><option>1.29</option></select>
+            </div>
+        </div>
+        <div class="field">
+            <label>Provider (hybrid/multi-cloud)</label>
+            <select class="input" @bind="_form.Provider">
+                @foreach (var p in Enum.GetValues<CloudProvider>())
+                {
+                    <option value="@p">@p</option>
+                }
+            </select>
+        </div>
+        <h3>Node Pools</h3>
+        @foreach (var (pool, i) in _pools.Select((p, i) => (p, i)))
+        {
+            <div class="form-row-3" style="align-items:end">
+                <div class="field"><label>Nama pool</label><input class="input" @bind="pool.Name" /></div>
+                <div class="field">
+                    <label>VM Size</label>
+                    <select class="input" @bind="pool.VmSize">
+                        <option>m1.medium</option><option>m1.large</option><option>m1.xlarge</option>
+                        <option>g1.t4</option><option>g1.a100</option>
+                    </select>
+                </div>
+                <div class="field" style="display:flex;gap:8px;align-items:center">
+                    <input class="input" type="number" style="width:70px" @bind="pool.MinNodes" title="Min" />
+                    <span>—</span>
+                    <input class="input" type="number" style="width:70px" @bind="pool.MaxNodes" title="Max" />
+                    <label style="display:flex;gap:4px;align-items:center;text-transform:none;margin:0"><input type="checkbox" @bind="pool.AutoScale" />auto</label>
+                    @if (_pools.Count > 1)
+                    {
+                        <button class="btn btn-sm btn-danger" @onclick="() => _pools.RemoveAt(i)">✕</button>
+                    }
+                </div>
+            </div>
+        }
+        <button class="btn btn-sm" @onclick="AddPool">＋ Tambah pool</button>
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px">
+            <button class="btn" @onclick="() => _showCreate = false">Batal</button>
+            <button class="btn btn-primary" disabled="@(_busy || string.IsNullOrWhiteSpace(_form.Name))" @onclick="CreateAsync">
+                @(_busy ? "⏳ Provisioning…" : "🚀 Provision Cluster")
+            </button>
+        </div>
+    </Modal>
+}
+
+@if (_deleteTarget is not null)
+{
+    <Modal Title="Hapus cluster?" OnClose="() => _deleteTarget = null">
+        <p>Cluster <b>@_deleteTarget.Name</b> beserta seluruh workload-nya akan dihapus.</p>
+        <div style="display:flex;justify-content:flex-end;gap:10px">
+            <button class="btn" @onclick="() => _deleteTarget = null">Batal</button>
+            <button class="btn btn-danger" disabled="@_busy" @onclick="DeleteAsync">🗑 Hapus</button>
+        </div>
+    </Modal>
+}
+
+@code {
+    private List<KubernetesCluster> _list = [];
+    private bool _showCreate, _busy;
+    private KubernetesCluster? _deleteTarget;
+    private KubernetesCluster _form = new();
+    private List<NodePool> _pools = [new()];
+
+    protected override async Task OnInitializedAsync() => _list = await K8s.ListAsync();
+
+    private void AddPool() => _pools.Add(new NodePool { Name = $"pool-{_pools.Count + 1}" });
+
+    private async Task CreateAsync()
+    {
+        _busy = true;
+        var me = await CurrentUser.GetAsync();
+        _form.OwnerId = me.Id;
+        _form.OwnerName = me.FullName;
+        _form.NodePools = _pools.Select(p => new NodePool
+        {
+            Name = p.Name, VmSize = p.VmSize, MinNodes = p.MinNodes, MaxNodes = p.MaxNodes,
+            AutoScale = p.AutoScale, IsGpu = p.VmSize.StartsWith("g1"), CurrentNodes = Math.Max(p.MinNodes, 1),
+        }).ToList();
+        var result = await K8s.CreateAsync(_form, me.UserName);
+        Toasts.Show(result.Message, result.Success);
+        if (result.Success) _showCreate = false;
+        _list = await K8s.ListAsync();
+        _busy = false;
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (_deleteTarget is null) return;
+        _busy = true;
+        var me = await CurrentUser.GetAsync();
+        var result = await K8s.DeleteAsync(_deleteTarget.Id, me.UserName);
+        Toasts.Show(result.Message, result.Success);
+        _deleteTarget = null;
+        _list = await K8s.ListAsync();
+        _busy = false;
+    }
+}
